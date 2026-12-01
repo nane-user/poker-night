@@ -1,0 +1,370 @@
+import {
+  CONFIG_OK, sb, rpc, ensureSession, friendly, watchTournament,
+  saveEntry, getEntry, getLast, setLast,
+} from "./api.js";
+
+const app = document.getElementById("app");
+const $ = (s) => app.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n) => Number(n).toLocaleString("fr-FR");
+
+let stopWatch = null;
+let routeId = 0;
+
+/* ---------- utilitaires UI ---------- */
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 2600);
+}
+const setConn = (ok) => { document.getElementById("conn").hidden = ok; };
+const spinner = () => `<section class="screen"><div class="spinner" role="status" aria-label="Chargement"></div></section>`;
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const t = document.createElement("textarea");
+    t.value = text; document.body.appendChild(t); t.select();
+    document.execCommand("copy"); t.remove();
+  }
+}
+const joinLink = (code) => `${location.origin}${location.pathname}#/join/${code}`;
+
+document.addEventListener("click", async (e) => {
+  const c = e.target.closest("[data-copy]");
+  if (c) { await copy(c.dataset.copy); toast("Copié !"); return; }
+  const s = e.target.closest("[data-share]");
+  if (s) {
+    const url = s.dataset.share;
+    if (navigator.share) {
+      try { await navigator.share({ title: "Poker Tournoi", text: "Rejoins mon tournoi de poker !", url }); return; }
+      catch (err) { if (err.name === "AbortError") return; }
+    }
+    await copy(url); toast("Lien copié !");
+  }
+});
+
+/* ---------- routeur ---------- */
+async function route() {
+  routeId++;
+  if (stopWatch) { stopWatch(); stopWatch = null; }
+  setConn(true);
+  window.scrollTo(0, 0);
+  const [, page = "", arg = ""] = location.hash.split("/");
+  const code = decodeURIComponent(arg).toUpperCase();
+
+  if (!CONFIG_OK) return viewSetup();
+  if (page === "create") return viewCreate();
+  if (page === "created") return viewCreated(code);
+  if (page === "join") return viewJoin(code);
+  if (page === "t") return viewLobby(code);
+  return viewHome();
+}
+window.addEventListener("hashchange", route);
+route();
+
+/* ---------- configuration manquante ---------- */
+function viewSetup() {
+  app.innerHTML = `<section class="screen center"><div class="card">
+    <h1>Configuration requise</h1>
+    <p class="sub">Renseignez l’URL et la clé anon de votre projet Supabase dans <b>js/config.js</b>, puis redéployez.</p>
+  </div></section>`;
+}
+
+/* ---------- accueil ---------- */
+function viewHome() {
+  const last = getLast();
+  app.innerHTML = `<section class="screen center">
+    <div class="logo">♠</div>
+    <h1 class="big-title">Poker Tournoi</h1>
+    <p class="sub">Gérez votre tournoi en temps réel, du premier jeton au dernier.</p>
+    <a class="btn primary big" href="#/create">Créer un tournoi</a>
+    <a class="btn big" href="#/join">Rejoindre un tournoi</a>
+    ${last ? `<a class="btn" href="#/t/${esc(last)}">Reprendre le tournoi ${esc(last)}</a>` : ""}
+  </section>`;
+}
+
+/* ---------- création ---------- */
+const DEFAULT_ROWS = [[25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400],
+  [300, 600], [400, 800], [500, 1000], [700, 1400], [1000, 2000]];
+
+function viewCreate() {
+  let rows = DEFAULT_ROWS.map(([s, b]) => ({ sb: s, bb: b, ante: 0 }));
+  app.innerHTML = `<section class="screen">
+    <header class="top"><a class="back" href="#/" aria-label="Retour">←</a><h1>Nouveau tournoi</h1></header>
+    <form id="f" class="stack" novalidate>
+      <label class="field"><span>Nom du tournoi</span>
+        <input id="name" maxlength="60" autocomplete="off" placeholder="Ex. : Poker du vendredi"></label>
+      <div class="grid2">
+        <label class="field"><span>Joueurs maximum</span><input id="max" inputmode="numeric" value="10"></label>
+        <label class="field"><span>Stack initial</span><input id="stack" inputmode="numeric" value="10000"></label>
+      </div>
+      <label class="field"><span>Durée d’un niveau (minutes)</span><input id="dur" inputmode="numeric" value="15"></label>
+
+      <div class="card">
+        <h2>Structure des blindes</h2>
+        <div id="rows"></div>
+        <button type="button" class="btn small" id="addRow">+ Ajouter un niveau</button>
+        <p class="hint">Les antes sont à 0 par défaut : saisissez-les si vous en utilisez.</p>
+      </div>
+
+      <div class="grid2">
+        <label class="field"><span>Pause tous les N niveaux</span><input id="brkEvery" inputmode="numeric" value="4"></label>
+        <label class="field"><span>Durée de la pause (min)</span><input id="brkDur" inputmode="numeric" value="10"></label>
+      </div>
+      <p class="hint">Mettez 0 pour ne pas avoir de pause.</p>
+
+      <label class="switch-row"><input type="checkbox" id="rebuy"> Recaves autorisées</label>
+      <label class="field" id="rebBox" hidden><span>Recaves possibles jusqu’au niveau n° (vide = jusqu’à la fin)</span>
+        <input id="rebLvl" inputmode="numeric" placeholder="Ex. : 6"></label>
+
+      <label class="field"><span>Inscriptions encore ouvertes après le démarrage (minutes)</span>
+        <input id="reg" inputmode="numeric" value="0"></label>
+      <p class="hint">Avant le démarrage, les inscriptions sont toujours ouvertes. 0 = closes dès le lancement.</p>
+
+      <p class="error" id="err" role="alert"></p>
+      <button class="btn primary big" id="go" type="submit">Créer le tournoi</button>
+    </form>
+  </section>`;
+
+  const renderRows = () => {
+    $("#rows").innerHTML = `<div class="blind-head"><span>#</span><span>Petite</span><span>Grosse</span><span>Ante</span><span></span></div>` +
+      rows.map((r, i) => `<div class="blind-row">
+        <span class="lvl">${i + 1}</span>
+        <input inputmode="numeric" data-i="${i}" data-k="sb" value="${esc(r.sb)}" aria-label="Petite blinde, niveau ${i + 1}">
+        <input inputmode="numeric" data-i="${i}" data-k="bb" value="${esc(r.bb)}" aria-label="Grosse blinde, niveau ${i + 1}">
+        <input inputmode="numeric" data-i="${i}" data-k="ante" value="${esc(r.ante)}" aria-label="Ante, niveau ${i + 1}">
+        <button type="button" class="icon" data-del="${i}" aria-label="Supprimer le niveau ${i + 1}">✕</button>
+      </div>`).join("");
+  };
+  renderRows();
+
+  $("#rows").addEventListener("input", (e) => {
+    const i = e.target.dataset.i;
+    if (i !== undefined) rows[i][e.target.dataset.k] = e.target.value;
+  });
+  $("#rows").addEventListener("click", (e) => {
+    const d = e.target.closest("[data-del]");
+    if (d && rows.length > 1) { rows.splice(Number(d.dataset.del), 1); renderRows(); }
+  });
+  $("#addRow").addEventListener("click", () => {
+    const l = rows[rows.length - 1] || { sb: 25, bb: 50, ante: 0 };
+    rows.push({ sb: Number(l.sb) * 2 || 50, bb: Number(l.bb) * 2 || 100, ante: l.ante });
+    renderRows();
+  });
+  $("#rebuy").addEventListener("change", (e) => { $("#rebBox").hidden = !e.target.checked; });
+
+  $("#f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = $("#err");
+    const fail = (m) => { err.textContent = m; };
+    err.textContent = "";
+    const int = (sel) => { const v = $(sel).value.trim(); return v === "" ? 0 : Number(v); };
+    const isInt = Number.isInteger;
+
+    const name = $("#name").value.trim();
+    const maxP = int("#max"), stack = int("#stack"), dur = int("#dur");
+    const brkEvery = int("#brkEvery"), brkDur = int("#brkDur"), regMin = int("#reg");
+    const reb = $("#rebuy").checked;
+    const rebRaw = $("#rebLvl").value.trim();
+
+    if (!name) return fail("Donnez un nom au tournoi.");
+    if (!isInt(maxP) || maxP < 2 || maxP > 500) return fail("Le nombre de joueurs doit être entre 2 et 500.");
+    if (!isInt(stack) || stack <= 0) return fail("Le stack initial doit être un nombre positif.");
+    if (!isInt(dur) || dur <= 0) return fail("La durée d’un niveau doit être d’au moins 1 minute.");
+    if (!isInt(brkEvery) || brkEvery < 0 || !isInt(brkDur) || brkDur < 0) return fail("Réglage des pauses invalide.");
+    if (!isInt(regMin) || regMin < 0) return fail("La durée des inscriptions est invalide.");
+    for (let i = 0; i < rows.length; i++) {
+      const s = Number(rows[i].sb), b = Number(rows[i].bb), a = Number(rows[i].ante || 0);
+      if (!isInt(s) || s <= 0 || !isInt(b) || b < s || !isInt(a) || a < 0)
+        return fail(`Niveau ${i + 1} : la grosse blinde doit être supérieure ou égale à la petite, et l’ante positive ou nulle.`);
+    }
+
+    const levels = [], playIdx = [];
+    rows.forEach((r, i) => {
+      levels.push({ small_blind: Number(r.sb), big_blind: Number(r.bb), ante: Number(r.ante || 0), duration_min: dur });
+      playIdx.push(levels.length);
+      if (brkEvery > 0 && brkDur > 0 && (i + 1) % brkEvery === 0 && i < rows.length - 1)
+        levels.push({ is_break: true, duration_min: brkDur });
+    });
+
+    let rebuyUntil = null;
+    if (reb && rebRaw !== "") {
+      const n = Number(rebRaw);
+      if (!isInt(n) || n < 1 || n > rows.length) return fail(`Le niveau de fin des recaves doit être entre 1 et ${rows.length}.`);
+      rebuyUntil = playIdx[n - 1];
+      if (levels[rebuyUntil] && levels[rebuyUntil].is_break) rebuyUntil += 1; // recaves ouvertes pendant la pause suivante
+    }
+
+    const btn = $("#go");
+    btn.disabled = true;
+    try {
+      const res = await rpc("create_tournament", {
+        p_name: name, p_max_players: maxP, p_starting_stack: stack,
+        p_rebuys_allowed: reb, p_rebuy_until_level: rebuyUntil,
+        p_registration_minutes: regMin, p_levels: levels,
+      });
+      saveEntry(res.code, { tid: res.tournament_id, secret: res.admin_secret });
+      location.hash = `#/created/${res.code}`;
+    } catch (ex) {
+      fail(friendly(ex));
+      btn.disabled = false;
+    }
+  });
+}
+
+/* ---------- tournoi créé : code + secret ---------- */
+function viewCreated(code) {
+  const entry = getEntry(code);
+  if (!entry) { location.hash = `#/t/${code}`; return; }
+  const link = joinLink(code);
+  app.innerHTML = `<section class="screen">
+    <header class="top"><h1>Tournoi créé ✔</h1></header>
+    <div class="card center">
+      <div class="label">Code à donner aux joueurs</div>
+      <div class="code">${esc(code)}</div>
+      <div class="row">
+        <button class="btn small" data-copy="${esc(code)}">Copier le code</button>
+        <button class="btn small" data-share="${esc(link)}">Partager le lien</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="label">Secret administrateur</div>
+      <div class="secret">${esc(entry.secret)}</div>
+      <button class="btn small" data-copy="${esc(entry.secret)}">Copier le secret</button>
+      <p class="hint">Gardez-le précieusement : il permet de retrouver l’administration depuis un autre appareil ou si vous effacez les données du navigateur. Ne le partagez pas aux joueurs.</p>
+    </div>
+    <a class="btn primary big" href="#/t/${esc(code)}">Ouvrir le salon</a>
+  </section>`;
+}
+
+/* ---------- rejoindre / récupérer l'administration ---------- */
+function viewJoin(prefill) {
+  app.innerHTML = `<section class="screen">
+    <header class="top"><a class="back" href="#/" aria-label="Retour">←</a><h1>Rejoindre un tournoi</h1></header>
+    <form id="f" class="stack" novalidate>
+      <label class="field"><span>Code du tournoi</span>
+        <input id="code" class="code-input" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(prefill)}"></label>
+      <label class="field"><span>Votre pseudo</span>
+        <input id="nick" maxlength="20" autocomplete="nickname" placeholder="Ex. : Alex"></label>
+      <p class="error" id="err" role="alert"></p>
+      <button class="btn primary big" id="go" type="submit">Rejoindre</button>
+    </form>
+    <details>
+      <summary>Je suis l’organisateur</summary>
+      <div class="stack">
+        <label class="field"><span>Secret administrateur</span>
+          <input id="secret" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <p class="error" id="err2" role="alert"></p>
+        <button type="button" class="btn" id="claim">Récupérer l’administration</button>
+      </div>
+    </details>
+  </section>`;
+  const codeEl = $("#code");
+  codeEl.addEventListener("input", () => { codeEl.value = codeEl.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); });
+  if (prefill) $("#nick").focus();
+
+  $("#f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = $("#err"), btn = $("#go");
+    err.textContent = "";
+    const code = codeEl.value.trim().toUpperCase(), nick = $("#nick").value.trim();
+    if (code.length !== 6) { err.textContent = "Le code contient 6 caractères."; return; }
+    if (nick.length < 2) { err.textContent = "Le pseudo doit contenir au moins 2 caractères."; return; }
+    btn.disabled = true;
+    try {
+      const tid = await rpc("join_tournament", { p_code: code, p_nickname: nick });
+      saveEntry(code, { tid });
+      location.hash = `#/t/${code}`;
+    } catch (ex) {
+      err.textContent = friendly(ex);
+      btn.disabled = false;
+    }
+  });
+
+  $("#claim").addEventListener("click", async () => {
+    const err = $("#err2"), btn = $("#claim");
+    err.textContent = "";
+    const code = codeEl.value.trim().toUpperCase(), secret = $("#secret").value.trim();
+    if (code.length !== 6 || !secret) { err.textContent = "Saisissez le code du tournoi et le secret."; return; }
+    btn.disabled = true;
+    try {
+      const tid = await rpc("claim_admin", { p_code: code, p_secret: secret });
+      saveEntry(code, { tid, secret });
+      location.hash = `#/t/${code}`;
+    } catch (ex) {
+      err.textContent = friendly(ex);
+      btn.disabled = false;
+    }
+  });
+}
+
+/* ---------- salon d'attente (temps réel) ---------- */
+async function viewLobby(code) {
+  const token = routeId;
+  app.innerHTML = spinner();
+  try {
+    const session = await ensureSession();
+    const { data: t, error } = await sb.from("tournaments").select("id").eq("code", code).maybeSingle();
+    if (error) throw error;
+    if (token !== routeId) return;
+    if (!t) {
+      toast("Inscrivez-vous d’abord pour rejoindre ce tournoi.");
+      location.hash = `#/join/${code}`;
+      return;
+    }
+    const isAdmin = await rpc("is_admin", { p_tid: t.id });
+    if (token !== routeId) return;
+    setLast(code);
+    const ctx = { uid: session.user.id, isAdmin, code };
+    stopWatch = watchTournament(t.id, (state) => { if (token === routeId) renderLobby(state, ctx); }, setConn);
+  } catch (ex) {
+    if (token !== routeId) return;
+    app.innerHTML = `<section class="screen center"><div class="card">
+      <p class="error">${esc(friendly(ex))}</p>
+      <button class="btn" onclick="location.reload()">Réessayer</button>
+      <a class="btn" href="#/">Accueil</a></div></section>`;
+  }
+}
+
+function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
+  const status = { registration: "Inscriptions ouvertes", running: "En cours", paused: "En pause", finished: "Terminé" }[t.status];
+  const entry = getEntry(code);
+  const notice = t.status === "registration" ? "" :
+    `<div class="card"><p class="sub">Le tournoi a démarré. Le tableau de bord arrive à l’étape suivante.</p></div>`;
+  app.innerHTML = `<section class="screen">
+    <header class="top"><a class="back" href="#/" aria-label="Accueil">←</a><h1>${esc(t.name)}</h1></header>
+    <div class="card center">
+      <div class="label">Code du tournoi</div>
+      <div class="code">${esc(t.code)}</div>
+      <div class="row">
+        <button class="btn small" data-copy="${esc(t.code)}">Copier le code</button>
+        <button class="btn small" data-share="${esc(joinLink(t.code))}">Partager le lien</button>
+      </div>
+    </div>
+    <div class="chips">
+      <span class="chip ${t.status === "running" ? "live" : ""}">${status}</span>
+      <span class="chip">Stack ${fmt(t.starting_stack)}</span>
+      <span class="chip">Recaves : ${t.rebuys_allowed ? "oui" : "non"}</span>
+    </div>
+    ${notice}
+    <div class="card">
+      <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
+      ${players.length ? `<ul class="players">${players.map((p) => `<li>
+          <span class="avatar">${esc([...p.nickname][0].toUpperCase())}</span>
+          <span class="pname">${esc(p.nickname)}</span>
+          ${p.user_id === uid ? `<span class="badge">Vous</span>` : ""}
+          ${p.status === "eliminated" ? `<span class="badge out">Éliminé</span>` : ""}
+        </li>`).join("")}</ul>` : `<p class="empty">Aucun joueur inscrit pour le moment.</p>`}
+    </div>
+    ${isAdmin ? `<div class="card">
+      <h2>Organisateur</h2>
+      <p class="sub">Vous avez les droits d’administration sur ce tournoi.</p>
+      ${entry && entry.secret ? `<button class="btn small" data-copy="${esc(entry.secret)}">Copier le secret administrateur</button>` : ""}
+    </div>` : ""}
+  </section>`;
+}
