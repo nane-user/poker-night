@@ -112,6 +112,7 @@ function viewCreate() {
         <label class="field"><span>Stack initial</span><input id="stack" inputmode="numeric" value="10000"></label>
       </div>
       <label class="field"><span>Durée d’un niveau (minutes)</span><input id="dur" inputmode="numeric" value="15"></label>
+      <label class="field"><span>Buy-in par joueur (€) — 0 si pas de prizepool</span><input id="buyin" inputmode="decimal" value="0"></label>
 
       <div class="card">
         <h2>Structure des blindes</h2>
@@ -179,6 +180,7 @@ function viewCreate() {
     const brkEvery = int("#brkEvery"), brkDur = int("#brkDur"), regMin = int("#reg");
     const reb = $("#rebuy").checked;
     const rebRaw = $("#rebLvl").value.trim();
+    const buyIn = Number($("#buyin").value.replace(",", ".")) || 0;
 
     if (!name) return fail("Donnez un nom au tournoi.");
     if (!isInt(maxP) || maxP < 2 || maxP > 500) return fail("Le nombre de joueurs doit être entre 2 et 500.");
@@ -186,6 +188,7 @@ function viewCreate() {
     if (!isInt(dur) || dur <= 0) return fail("La durée d’un niveau doit être d’au moins 1 minute.");
     if (!isInt(brkEvery) || brkEvery < 0 || !isInt(brkDur) || brkDur < 0) return fail("Réglage des pauses invalide.");
     if (!isInt(regMin) || regMin < 0) return fail("La durée des inscriptions est invalide.");
+    if (buyIn < 0 || buyIn > 100000) return fail("Le buy-in est invalide.");
     for (let i = 0; i < rows.length; i++) {
       const s = Number(rows[i].sb), b = Number(rows[i].bb), a = Number(rows[i].ante || 0);
       if (!isInt(s) || s <= 0 || !isInt(b) || b < s || !isInt(a) || a < 0)
@@ -216,6 +219,10 @@ function viewCreate() {
         p_rebuys_allowed: reb, p_rebuy_until_level: rebuyUntil,
         p_registration_minutes: regMin, p_levels: levels,
       });
+      if (buyIn > 0) {
+        try { await rpc("admin_set_prize", { p_tid: res.tournament_id, p_buy_in: buyIn, p_percents: [100] }); }
+        catch { /* réglable ensuite dans « Gérer » */ }
+      }
       saveEntry(res.code, { tid: res.tournament_id, secret: res.admin_secret });
       location.hash = `#/created/${res.code}`;
     } catch (ex) {
@@ -374,6 +381,7 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
       <span class="chip ${t.status === "running" ? "live" : ""}">${status}</span>
       <span class="chip">Stack ${fmt(t.starting_stack)}</span>
       <span class="chip">Recaves : ${t.rebuys_allowed ? "oui" : "non"}</span>
+      ${Number(t.buy_in) > 0 ? `<span class="chip">Buy-in ${Number(t.buy_in).toLocaleString("fr-FR")} €</span>` : ""}
     </div>
     ${notice}
     <div class="card">
