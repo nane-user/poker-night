@@ -37,6 +37,13 @@ const joinLink = (code) => `${location.origin}${location.pathname}#/join/${code}
 document.addEventListener("click", async (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) { await copy(c.dataset.copy); toast("Copié !"); return; }
+  const st = e.target.closest("[data-start]");
+  if (st) {
+    st.disabled = true;
+    try { await rpc("admin_start", { p_tid: st.dataset.start }); toast("Tournoi démarré !"); }
+    catch (ex) { toast(friendly(ex)); st.disabled = false; }
+    return;
+  }
   const s = e.target.closest("[data-share]");
   if (s) {
     const url = s.dataset.share;
@@ -364,6 +371,8 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
     ${isAdmin ? `<div class="card">
       <h2>Organisateur</h2>
       <p class="sub">Vous avez les droits d’administration sur ce tournoi.</p>
+      ${t.status === "registration" ? `<button class="btn primary big" data-start="${t.id}" ${players.length < 2 ? "disabled" : ""}>Démarrer le tournoi</button>
+      ${players.length < 2 ? `<p class="hint">Il faut au moins 2 joueurs inscrits pour démarrer (actuellement ${players.length}).</p>` : ""}` : ""}
       ${entry && entry.secret ? `<button class="btn small" data-copy="${esc(entry.secret)}">Copier le secret administrateur</button>` : ""}
     </div>` : ""}
   </section>`;
