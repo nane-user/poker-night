@@ -3,7 +3,10 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
 export const CONFIG_OK = !SUPABASE_URL.includes("VOTRE") && !SUPABASE_ANON_KEY.includes("VOTRE");
 
-export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+// Nettoie l'URL : espaces, "/" final, ou "/rest/v1" collé par erreur
+const URL_CLEAN = SUPABASE_URL.trim().replace(/\/(rest|auth)\/v1.*$/i, "").replace(/\/+$/, "");
+
+export const sb = createClient(URL_CLEAN, SUPABASE_ANON_KEY.trim(), {
   auth: { persistSession: true, autoRefreshToken: true },
   realtime: { params: { eventsPerSecond: 10 } },
 });
@@ -20,8 +23,9 @@ export async function ensureSession() {
 /* ---------- Messages d'erreur lisibles ---------- */
 export function friendly(e) {
   const m = (e && e.message) || String(e);
+  console.error("[poker]", e);
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(m))
-    return "Connexion au serveur impossible. Vérifiez votre réseau.";
+    return `Impossible de joindre ${URL_CLEAN.replace(/^https?:\/\//, "")}. Vérifiez l’URL dans config.js, que le projet Supabase est actif, et votre réseau.`;
   if (/anonymous sign-ins are disabled/i.test(m))
     return "La connexion anonyme est désactivée dans Supabase (Authentication > Sign In / Providers).";
   return m;
