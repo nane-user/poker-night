@@ -123,7 +123,7 @@ export function watchTournament(tid, onData, onStatus = () => {}) {
   load();
   subscribe();
 
-  return () => {
+  const stop = () => {
     stopped = true;
     clearTimeout(timer);
     clearTimeout(retry);
@@ -132,4 +132,24 @@ export function watchTournament(tid, onData, onStatus = () => {}) {
     document.removeEventListener("visibilitychange", wake);
     if (channel) sb.removeChannel(channel);
   };
+  stop.reload = load;
+  return stop;
+}
+
+/* ---------- Horloge serveur : décalage mesuré (meilleur aller-retour sur 4 essais) ---------- */
+let clockOffset = 0;
+export const serverNow = () => Date.now() + clockOffset;
+// Les dates Postgres ont des microsecondes : on les ramène aux millisecondes (compatible Safari)
+export const parseTs = (s) => Date.parse(String(s).replace(/(\.\d{3})\d+/, "$1"));
+export async function syncClock(samples = 4) {
+  let best = null;
+  for (let i = 0; i < samples; i++) {
+    const t0 = Date.now();
+    const s = await rpc("get_server_time");
+    const t1 = Date.now();
+    const rtt = t1 - t0;
+    const off = parseTs(s) + rtt / 2 - t1;
+    if (!best || rtt < best.rtt) best = { rtt, off };
+  }
+  clockOffset = best.off;
 }
