@@ -26,6 +26,41 @@ const byLevel = (levels, n) => levels.find((l) => l.level === n);
 const canRebuy = (t) => t.rebuys_allowed && (t.rebuy_until_level == null || t.current_level <= t.rebuy_until_level);
 const blindsText = (l) => `${fmt(l.small_blind)} / ${fmt(l.big_blind)}${l.ante ? ` · ante ${fmt(l.ante)}` : ""}`;
 
+/* ----- prizepool : buy-in × (inscrits + recaves) ----- */
+const money = (n) => `${Number(n).toLocaleString("fr-FR", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })} €`;
+const ordinal = (i) => (i === 1 ? "1er" : `${i}e`);
+const poolOf = (t, players) => Number(t.buy_in) * (players.length + players.reduce((a, p) => a + p.rebuys, 0));
+const payouts = (t, players) => (t.payout_percents || []).map((pc) => Math.round(poolOf(t, players) * Number(pc)) / 100);
+
+/* Classement : joueurs en jeu, puis éliminés du plus récent au plus ancien (place décroissante) */
+function standings(players) {
+  const active = players.filter((p) => p.status === "active");
+  const out = players.filter((p) => p.status === "eliminated" && p.eliminated_at)
+    .sort((a, b) => parseTs(b.eliminated_at) - parseTs(a.eliminated_at));
+  return { active, out: out.map((p, i) => ({ p, place: active.length + i + 1 })) };
+}
+
+const PRESETS = { 1: [100], 2: [65, 35], 3: [50, 30, 20], 4: [45, 27, 17, 11], 5: [40, 25, 18, 10, 7] };
+function defaultSplit(n) {
+  if (PRESETS[n]) return PRESETS[n];
+  const w = Array.from({ length: n }, (_, i) => n - i), s = w.reduce((a, b) => a + b, 0);
+  const arr = w.map((x) => Math.round((x * 1000) / s) / 10);
+  arr[0] = Math.round((100 - arr.slice(1).reduce((a, b) => a + b, 0)) * 10) / 10;
+  return arr;
+}
+const pzInput = (v, i) => `<label>${ordinal(i + 1)}<input inputmode="decimal" data-pc="${i}" value="${v}"></label>`;
+function prizeCard(t, players) {
+  const pcs = t.payout_percents && t.payout_percents.length ? t.payout_percents : [100];
+  const sum = pcs.reduce((a, x) => a + Number(x), 0);
+  return `<div class="sh-card"><h3>Prizepool</h3>
+    <div class="pz"><label>Buy-in par joueur (€)<input id="pz-buyin" inputmode="decimal" value="${t.buy_in}"></label>
+    <label>Places payées<input id="pz-n" inputmode="numeric" value="${pcs.length}"></label></div>
+    <div class="pz-list" id="pz-list">${pcs.map(pzInput).join("")}</div>
+    <p class="muted" id="pz-sum">Total : ${Math.round(sum * 100) / 100} % ${Math.abs(sum - 100) > 0.01 ? "(doit faire 100)" : "✓"}</p>
+    <button class="wide" data-a="savepz">Enregistrer le prizepool</button>
+    <p class="muted">Pool actuel : ${money(poolOf(t, players))} (buy-in × inscrits + recaves). Une recave coûte le même montant que le buy-in.</p></div>`;
+}
+
 /* =====================================================================
    DASHBOARD (joueur + administrateur)
    ===================================================================== */
@@ -111,6 +146,10 @@ export function mountDashboard(root, ctx) {
     const pending = players.filter((p) => p.status === "active" && p.elimination_requested).length;
     const nextPlay = levels.find((l) => l.level > t.current_level && !l.is_break);
     const next = byLevel(levels, t.current_level + 1);
+    const gains = payouts(t, players);
+    const prizeHTML = Number(t.buy_in) > 0
+      ? `<div class="d-prize"><span class="pp">💰 ${money(poolOf(t, players))}</span>${gains.slice(0, 4).map((g, i) => `<span>${ordinal(i + 1)} <b>${money(g)}</b></span>`).join("")}${gains.length > 4 ? `<span>+${gains.length - 4}</span>` : ""}</div>`
+      : "";
 
     const shown = isBreak ? nextPlay : cur;
     const blinds = shown ? `
@@ -136,18 +175,17 @@ export function mountDashboard(root, ctx) {
         <button class="d-btn gold" data-a="manage">⚙ Gérer${pending ? ` <i>${pending}</i>` : ""}</button>
       </footer>`;
     } else if (me) {
-      if (me.status === "eliminated")
-        bottom = `<footer class="d-bottom"><div class="d-out">Vous êtes éliminé${canRebuy(t) ? " · recave possible auprès de l’organisateur" : ""}</div></footer>`;
-      else if (me.elimination_requested)
-        bottom = `<footer class="d-bottom"><div class="d-wait">Demande envoyée à l’organisateur… <button class="d-link" data-a="cancel">Annuler</button></div></footer>`;
-      else
-        bottom = `<footer class="d-bottom"><button class="d-elim ${confirming ? "confirm" : ""}" data-a="elim">${confirming ? "CONFIRMER ? APPUYEZ ENCORE" : "JE SUIS ÉLIMINÉ"}</button></footer>`;
+      if (me.status === "eliminated") {
+        const mine = standings(players).out.find((o) => o.p.id === me.id);
+        bottom = `<footer class="d-bottom spec"><div class="d-out">👁 Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}</div>${canRebuy(t) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
+      } else
+        bottom = `<footer class="d-bottom"><button class="d-elim" data-a="elim">JE SUIS ÉLIMINÉ</button></footer>`;
     }
 
     dash.innerHTML = `
       <header class="d-top">
         <div class="d-name">${esc(t.name)}</div>
-        <div class="d-meta"><span class="d-status ${paused ? "paused" : "live"}">${paused ? "EN PAUSE" : "EN COURS"}</span><span id="d-clock" class="d-clock"></span></div>
+        <div class="d-meta"><button class="d-rank" data-a="rank" aria-label="Classement et joueurs">🏆</button><span class="d-status ${paused ? "paused" : "live"}">${paused ? "EN PAUSE" : "EN COURS"}</span><span id="d-clock" class="d-clock"></span></div>
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
         <div class="d-timer" id="d-timer">--:--</div>
@@ -161,6 +199,7 @@ export function mountDashboard(root, ctx) {
         <div><b>${players.length}</b><small>TOTAL</small></div>
         <div><b>${rebuys}</b><small>RECAVES</small></div>
       </div>
+      ${prizeHTML}
       <div class="d-break" id="d-break"></div>
       ${bottom}`;
     tick();
@@ -173,16 +212,54 @@ export function mountDashboard(root, ctx) {
     if (a === "toggle") return act(b, () => rpc(t.status === "paused" ? "admin_resume" : "admin_pause", { p_tid: ctx.tid }));
     if (a === "next") { if (confirm("Passer au niveau suivant ?")) act(b, () => rpc("admin_next_level", { p_tid: ctx.tid })); return; }
     if (a === "manage") { sheetOpen = true; sheet.hidden = false; document.body.classList.add("no-scroll"); renderSheet(); return; }
-    if (a === "cancel") return act(b, () => rpc("set_elimination_request", { p_tid: ctx.tid, p_requested: false }));
-    if (a === "elim") {
-      if (!confirming) {
-        confirming = true; render();
-        clearTimeout(confirmTimer);
-        confirmTimer = setTimeout(() => { confirming = false; if (S) render(); }, 4000);
-      } else {
-        confirming = false; clearTimeout(confirmTimer);
-        act(b, () => rpc("set_elimination_request", { p_tid: ctx.tid, p_requested: true }), "Demande envoyée");
-      }
+    if (a === "rank") return openOverlay("rank");
+    if (a === "elim") return openOverlay("pick");
+    if (a === "rebuyme") {
+      if (confirm(`Recaver${Number(t.buy_in) > 0 ? ` pour ${money(t.buy_in)}` : ""} et revenir dans le tournoi ?`))
+        act(b, () => rpc("rebuy_me", { p_tid: ctx.tid }), "Bienvenue de retour !");
+    }
+  });
+
+  /* ----- fenêtre : classement (tous) / choix de l’éliminateur (joueur actif) ----- */
+  const ov = document.createElement("div");
+  ov.className = "sheet";
+  ov.hidden = true;
+  document.body.appendChild(ov);
+  let ovMode = null;
+  function openOverlay(mode) { ovMode = mode; ov.hidden = false; document.body.classList.add("no-scroll"); renderOverlay(); }
+  function closeOverlay() { ovMode = null; ov.hidden = true; if (!sheetOpen) document.body.classList.remove("no-scroll"); }
+  function renderOverlay() {
+    if (!S || !ovMode) return;
+    const { tournament: t, players } = S;
+    const me = players.find((p) => p.user_id === ctx.uid);
+    const st = standings(players);
+    const gains = payouts(t, players);
+    const hasPrize = Number(t.buy_in) > 0;
+    const nameOf = (id) => (players.find((p) => p.id === id) || {}).nickname;
+    if (ovMode === "pick") {
+      if (!me || me.status !== "active") { closeOverlay(); return; }
+      const others = st.active.filter((p) => p.id !== me.id);
+      ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Qui vous a éliminé ?</h2><button class="sh-close" data-a="close">Annuler</button></div>
+        <p class="muted">Touchez le joueur qui vous a éliminé : cela confirme votre élimination.</p>
+        ${others.map((p) => `<button class="pick" data-a="pick" data-id="${p.id}">${esc(p.nickname)}</button>`).join("") || `<p class="muted">Aucun autre joueur en jeu.</p>`}</div>`;
+      return;
+    }
+    ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Classement</h2><button class="sh-close" data-a="close">Fermer</button></div>
+      ${hasPrize ? `<div class="sh-card gold"><h3>Prizepool · ${money(poolOf(t, players))}</h3>
+        <p class="muted">${players.length} joueur(s) · ${players.reduce((a, p) => a + p.rebuys, 0)} recave(s) · buy-in ${money(t.buy_in)}</p>
+        ${gains.map((g, i) => `<div class="rk"><span class="n">${i + 1}</span><span class="p">${ordinal(i + 1)}</span><b class="g">${money(g)}</b></div>`).join("")}</div>` : ""}
+      <div class="sh-card"><h3>En jeu (${st.active.length})</h3>
+        ${st.active.map((p) => `<div class="rk"><span class="p">${esc(p.nickname)}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}</span></div>`).join("")}</div>
+      <div class="sh-card"><h3>Éliminés</h3>
+        ${st.out.map(({ p, place }) => `<div class="rk"><span class="n">${place}</span><span class="p">${esc(p.nickname)}<small>${p.eliminated_by ? ` · par ${esc(nameOf(p.eliminated_by) || "?")}` : ""}</small></span>${hasPrize && place <= gains.length ? `<b class="g">${money(gains[place - 1])}</b>` : ""}</div>`).join("") || `<p class="muted">Aucune élimination pour le moment.</p>`}</div></div>`;
+  }
+  ov.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-a]");
+    if (!b || !S) return;
+    if (b.dataset.a === "close") return closeOverlay();
+    if (b.dataset.a === "pick") {
+      closeOverlay();
+      act(b, () => rpc("eliminate_me", { p_tid: ctx.tid, p_by: b.dataset.id }), "Élimination enregistrée");
     }
   });
 
@@ -197,7 +274,7 @@ export function mountDashboard(root, ctx) {
     const row = (p) => `<div class="pl ${p.status === "eliminated" ? "out" : ""}">
       <div class="pl-name">${esc(p.nickname)}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}${p.status === "eliminated" ? ` <small class="r">éliminé</small>` : ""}</div>
       <div class="pl-act">
-        ${p.status === "active" ? `<button data-a="elim" data-id="${p.id}">Éliminer</button>` : ""}
+        ${p.status === "active" ? `<button data-a="elim" data-id="${p.id}">Éliminer</button>` : `<button data-a="reinstate" data-id="${p.id}">Rétablir</button>`}
         ${rebuyBtn(p)}
         <button class="x" data-a="remove" data-id="${p.id}" aria-label="Retirer ${esc(p.nickname)}">✕</button>
       </div></div>`;
@@ -222,6 +299,7 @@ export function mountDashboard(root, ctx) {
         ${players.map(row).join("") || `<p class="muted">Aucun joueur.</p>`}
         <div class="add"><input id="newp" maxlength="20" placeholder="Ajouter un joueur (pseudo)"><button data-a="addp">Ajouter</button></div>
       </div>
+      ${prizeCard(t, players)}
       <div class="sh-card"><h3>Blindes</h3>
         <div class="lv head"><span></span><span>PB</span><span>GB</span><span>Ante</span><span>Min</span><span></span></div>
         ${levels.filter((l) => l.level >= t.current_level).map(lvRow).join("")}
@@ -237,6 +315,18 @@ export function mountDashboard(root, ctx) {
   }
 
   sheet.addEventListener("change", (e) => { if (e.target.id === "winner") winnerSel = e.target.value; });
+  sheet.addEventListener("input", (e) => {
+    const el = e.target;
+    if (el.id === "pz-n") {
+      const raw = parseInt(el.value, 10);
+      if (!raw) return;
+      sheet.querySelector("#pz-list").innerHTML = defaultSplit(Math.min(20, Math.max(1, raw))).map(pzInput).join("");
+    }
+    if (el.id === "pz-n" || el.dataset.pc !== undefined) {
+      const sum = [...sheet.querySelectorAll("[data-pc]")].reduce((a, i) => a + (Number(i.value.replace(",", ".")) || 0), 0);
+      sheet.querySelector("#pz-sum").textContent = `Total : ${Math.round(sum * 100) / 100} % ${Math.abs(sum - 100) > 0.01 ? "(doit faire 100)" : "✓"}`;
+    }
+  });
   sheet.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
@@ -246,6 +336,19 @@ export function mountDashboard(root, ctx) {
     if (a === "elim") return act(b, () => rpc("admin_eliminate", { p_player_id: id }));
     if (a === "rebuy") return act(b, () => rpc("admin_rebuy", { p_player_id: id }), "Recave enregistrée");
     if (a === "refuse") return act(b, () => rpc("admin_clear_request", { p_player_id: id }));
+    if (a === "reinstate") {
+      if (confirm(`Rétablir ${pl ? pl.nickname : "ce joueur"} dans le tournoi (sans recave) ?`)) act(b, () => rpc("admin_reinstate", { p_player_id: id }));
+      return;
+    }
+    if (a === "savepz") {
+      const buyIn = Number(sheet.querySelector("#pz-buyin").value.replace(",", "."));
+      const pcs = [...sheet.querySelectorAll("[data-pc]")].map((i) => Number(i.value.replace(",", ".")));
+      if (!Number.isFinite(buyIn) || buyIn < 0) return toast("Buy-in invalide.");
+      if (pcs.some((x) => !(x > 0))) return toast("Chaque pourcentage doit être positif.");
+      const sum = pcs.reduce((a, x) => a + x, 0);
+      if (Math.abs(sum - 100) > 0.01) return toast(`La répartition doit faire 100 % (actuellement ${Math.round(sum * 100) / 100} %).`);
+      return act(b, () => rpc("admin_set_prize", { p_tid: ctx.tid, p_buy_in: buyIn, p_percents: pcs }), "Prizepool enregistré");
+    }
     if (a === "remove") {
       if (confirm(`Retirer ${pl ? pl.nickname : "ce joueur"} du tournoi ?`)) act(b, () => rpc("admin_remove_player", { p_player_id: id }));
       return;
@@ -297,12 +400,14 @@ export function mountDashboard(root, ctx) {
       const ae = document.activeElement;
       const editing = sheet.contains(ae) && /^(INPUT|SELECT)$/.test(ae.tagName);
       if (sheetOpen && !editing) renderSheet();
+      if (ovMode) renderOverlay();
     },
     destroy() {
       clearInterval(ticker); clearInterval(resync); clearTimeout(confirmTimer);
       window.removeEventListener("online", onOnline);
       document.body.classList.remove("no-scroll");
       sheet.remove();
+      ov.remove();
       root.innerHTML = "";
     },
   };
@@ -320,6 +425,9 @@ export function renderFinal(root, { tournament: t, players, levels }) {
     .sort((a, b) => parseTs(a.eliminated_at) - parseTs(b.eliminated_at));
   const hhmm = (s) => new Date(parseTs(s)).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   const rb = (p) => (p.rebuys ? ` · ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}` : "");
+  const gains = Number(t.buy_in) > 0 ? payouts(t, players) : [];
+  const gainHTML = (i) => (gains[i] !== undefined ? `<b class="g">${money(gains[i])}</b>` : "");
+  const nameOf = (id) => (players.find((x) => x.id === id) || {}).nickname;
 
   root.innerHTML = `<section class="final">
     <div class="f-trophy">🏆</div>
@@ -327,11 +435,11 @@ export function renderFinal(root, { tournament: t, players, levels }) {
     <div class="f-winner">${winner ? esc(winner.nickname) : "—"}</div>
     <div class="f-sub">${esc(t.name)}</div>
     <div class="f-card"><h3>Classement</h3><ol class="f-rank">
-      ${winner ? `<li class="first"><span class="n">1</span><span class="p">${esc(winner.nickname)}</span><span class="d">${rb(winner).replace(" · ", "")}</span></li>` : ""}
-      ${ranking.map((p, i) => `<li><span class="n">${i + 2}</span><span class="p">${esc(p.nickname)}</span><span class="d">${esc((lvlOf(p) + rb(p)).replace(/^ · /, ""))}</span></li>`).join("")}
+      ${winner ? `<li class="first"><span class="n">1</span><span class="p">${esc(winner.nickname)}</span><span class="d">${rb(winner).replace(" · ", "")}</span>${gainHTML(0)}</li>` : ""}
+      ${ranking.map((p, i) => `<li><span class="n">${i + 2}</span><span class="p">${esc(p.nickname)}</span><span class="d">${esc((lvlOf(p) + rb(p)).replace(/^ · /, ""))}</span>${gainHTML(i + 1)}</li>`).join("")}
     </ol></div>
     <div class="f-card"><h3>Ordre des éliminations</h3><ol class="f-hist">
-      ${history.map((p) => `<li><span class="p">${esc(p.nickname)}</span><span class="d">${esc(lvlOf(p))} · ${hhmm(p.eliminated_at)}</span></li>`).join("") || `<li class="d">Aucune élimination enregistrée.</li>`}
+      ${history.map((p) => `<li><span class="p">${esc(p.nickname)}${p.eliminated_by ? ` <small class="d">par ${esc(nameOf(p.eliminated_by) || "?")}</small>` : ""}</span><span class="d">${esc(lvlOf(p))} · ${hhmm(p.eliminated_at)}</span></li>`).join("") || `<li class="d">Aucune élimination enregistrée.</li>`}
     </ol></div>
     <a class="btn big" href="#/">Retour à l’accueil</a>
   </section>`;
