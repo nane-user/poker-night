@@ -2,6 +2,7 @@ import {
   CONFIG_OK, sb, rpc, ensureSession, friendly, watchTournament,
   saveEntry, getEntry, getLast, setLast,
 } from "./api.js";
+import { mountDashboard, renderFinal } from "./dashboard.js";
 
 const app = document.getElementById("app");
 const $ = (s) => app.querySelector(s);
@@ -328,7 +329,23 @@ async function viewLobby(code) {
     if (token !== routeId) return;
     setLast(code);
     const ctx = { uid: session.user.id, isAdmin, code };
-    stopWatch = watchTournament(t.id, (state) => { if (token === routeId) renderLobby(state, ctx); }, setConn);
+    let dash = null, mode = null;
+    const stop = watchTournament(t.id, (state) => {
+      if (token !== routeId) return;
+      const st = state.tournament.status;
+      const m = st === "registration" ? "lobby" : st === "finished" ? "final" : "dash";
+      if (m !== mode) {
+        if (dash) { dash.destroy(); dash = null; }
+        mode = m;
+        app.innerHTML = "";
+        document.body.classList.toggle("dash-mode", m !== "lobby");
+        if (m === "dash") dash = mountDashboard(app, { ...ctx, tid: t.id, refresh: () => stop.reload && stop.reload() });
+      }
+      if (m === "lobby") renderLobby(state, ctx);
+      else if (m === "final") renderFinal(app, state, ctx);
+      else dash.update(state);
+    }, setConn);
+    stopWatch = () => { stop(); if (dash) dash.destroy(); document.body.classList.remove("dash-mode"); };
   } catch (ex) {
     if (token !== routeId) return;
     app.innerHTML = `<section class="screen center"><div class="card">
