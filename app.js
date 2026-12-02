@@ -72,7 +72,9 @@ document.addEventListener("click", async (e) => {
   const st = e.target.closest("[data-start]");
   if (st) {
     st.disabled = true;
-    try { await rpc("admin_start", { p_tid: st.dataset.start }); toast("Tournoi démarré !"); }
+  try {
+  await rpc("admin_start", { p_tid: st.dataset.start });
+  toast("Tournoi démarré !");
     catch (ex) { toast(friendly(ex)); st.disabled = false; }
     return;
   }
@@ -415,10 +417,26 @@ async function viewLobby(code) {
         if (token === routeId && mode === "final" && lastState) renderFinal(app, lastState, ctx, finalEvents);
       } catch { /* trophées indisponibles : le reste de l’écran fonctionne */ }
     };
+    let dealerWheelShown = false;
     const stop = watchTournament(t.id, (state) => {
       if (token !== routeId) return;
       curState = state; curCtx = ctx;
       const st = state.tournament.status;
+      const dealerId = state.tournament.dealer_player_id;
+
+if (
+  st === "running" &&
+  dealerId &&
+  !dealerWheelShown &&
+  state.players.some((p) => p.id === dealerId)
+) {
+  dealerWheelShown = true;
+
+  openDealerWheel({
+    players: state.players,
+    dealerId,
+  });
+}
       const m = st === "registration" ? "lobby" : st === "finished" ? "final" : "dash";
       if (m !== mode) {
         if (dash) { dash.destroy(); dash = null; }
