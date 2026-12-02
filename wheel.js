@@ -70,3 +70,29 @@ export function openWheel({ tid, players, me, onDone }) {
     }, 4400);
   });
 }
+
+/* Roue du dealer : animation du tirage effectué par le serveur */
+export function openDealerWheel({ players, dealerId }) {
+  const dealer = players.find((p) => p.id === dealerId);
+  if (!dealer) return;
+
+  const name = dealer.username || dealer.pseudo || dealer.name || "Dealer";
+
+  const ov = document.createElement("div");
+  ov.className = "wheel-ov";
+  ov.innerHTML = `
+    <div class="wh-card">
+      <h2>🎰 Dealer désigné !</h2>
+      <p class="wh-result">${esc(name)}</p>
+      <button class="btn primary" id="dealer-close">Continuer</button>
+    </div>
+  `;
+
+  document.body.appendChild(ov);
+  document.body.classList.add("no-scroll");
+
+  ov.querySelector("#dealer-close").addEventListener("click", () => {
+    ov.remove();
+    document.body.classList.remove("no-scroll");
+  });
+}
