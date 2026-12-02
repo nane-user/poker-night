@@ -287,7 +287,6 @@ export function mountDashboard(root, ctx) {
   let myChips = null, stackOpen = false, dragging = false;
   const NICE = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000];
   const fmtBB = (v) => v.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-  const zone = (v) => (v >= 20 ? "ok" : v >= 10 ? "mid" : "low");
   // Total des jetons en jeu : borne haute réaliste de la barre à glisser
   const chipCap = () => Number(S.tournament.starting_stack) * (S.players.length + S.players.reduce((a, p) => a + p.rebuys, 0));
   // Blindes « maintenant » (pendant une pause : celles de la reprise) puis niveaux de jeu suivants
@@ -310,15 +309,13 @@ export function mountDashboard(root, ctx) {
     const nowBB = chips !== null && now ? chips / now.big_blind : null;
     const nx = next[0];
     const nxBB = chips !== null && nx ? chips / nx.big_blind : null;
-    put("#st-bb", nowBB === null ? "—" : fmtBB(nowBB), "st-num " + (nowBB === null ? "" : zone(nowBB)));
+put("#st-bb", nowBB === null ? "—" : fmtBB(nowBB), "st-num");
     put("#st-info", now ? `Blindes ${fmt(now.small_blind)} / ${fmt(now.big_blind)}` : "");
-    put("#st-nbb", nxBB === null ? "—" : fmtBB(nxBB), "st-num " + (nxBB === null ? "" : zone(nxBB)));
+put("#st-nbb", nxBB === null ? "—" : fmtBB(nxBB), "st-num");
     put("#st-ninfo", nx ? `Niveau ${playNo(S.levels, nx.level)} · ${fmt(nx.small_blind)} / ${fmt(nx.big_blind)}` : "Dernier niveau");
     const d = nowBB !== null && nxBB !== null ? nxBB - nowBB : null;
     put("#st-delta", d === null ? "" : `${d > 0 ? "+" : ""}${fmtBB(d)} BB`, "st-delta" + (d !== null && d < 0 ? " neg" : ""));
-    put("#st-proj", chips !== null && next.length > 1
-      ? "Ensuite : " + next.slice(1).map((l) => `N${playNo(S.levels, l.level)} → ${fmtBB(chips / l.big_blind)} BB`).join(" · ")
-      : "");
+   
     const rng = stk.querySelector("#st-range");
     if (rng) {
       const cap = chipCap(), step = NICE.find((n) => n >= cap / 300) || 5000;
@@ -342,9 +339,7 @@ export function mountDashboard(root, ctx) {
           <div class="st-box"><small>MAINTENANT</small><div><b id="st-bb" class="st-num">—</b> <i>BB</i></div><em id="st-info"></em></div>
           <div class="st-box next"><small>NIVEAU SUIVANT</small><div><b id="st-nbb" class="st-num">—</b> <i>BB</i></div><em id="st-ninfo"></em><span id="st-delta" class="st-delta"></span></div>
         </div>
-        <div class="st-proj" id="st-proj"></div>
-        <div class="st-legend"><span class="ok">● 20 BB et +</span><span class="mid">● 10 à 20</span><span class="low">● moins de 10</span></div>
-      </div>
+        
       <div class="sh-card">
         <div class="st-slide"><input type="range" id="st-range" min="0" max="1000" step="1" value="0" aria-label="Ajuster mon stack">
           <div class="st-scale"><span>0</span><span>Faites glisser pour ajuster</span><span id="st-max"></span></div></div>
