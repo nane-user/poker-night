@@ -1,570 +1,155 @@
-import {
-  CONFIG_OK, sb, rpc, ensureSession, friendly, watchTournament,
-  saveEntry, getEntry, getLast, setLast,
-} from "./api.js";
-import { mountDashboard, renderFinal } from "./dashboard.js";
-import { openDealerWheel } from "./wheel.js";
-import { qrSvg } from "./qr.js";
-import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
-import { avatarOf, avEmoji } from "./avatars.js";
-import { applyTheme, getTheme, themeButtons } from "./themes.js";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
-const app = document.getElementById("app");
-applyTheme(getTheme(), false);
-const $ = (s) => app.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = (n) => Number(n).toLocaleString("fr-FR");
+export const CONFIG_OK = !SUPABASE_URL.includes("VOTRE") && !SUPABASE_ANON_KEY.includes("VOTRE");
 
-let stopWatch = null;
-let reloadCurrent = null;
-let tableSize = 9;
-let curState = null, curCtx = null;
-const avatarPrompted = new Set();
-let routeId = 0;
+// Nettoie l'URL : espaces, "/" final, ou "/rest/v1" collé par erreur
+const URL_CLEAN = SUPABASE_URL.trim().replace(/\/(rest|auth)\/v1.*$/i, "").replace(/\/+$/, "");
 
-/* ---------- utilitaires UI ---------- */
-let toastTimer;
-function toast(msg) {
-  const el = document.getElementById("toast");
-  el.textContent = msg;
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), 2600);
-}
-const setConn = (ok) => { document.getElementById("conn").hidden = ok; };
-const spinner = () => `<section class="screen"><div class="spinner" role="status" aria-label="Chargement"></div></section>`;
-
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); }
-  catch {
-    const t = document.createElement("textarea");
-    t.value = text; document.body.appendChild(t); t.select();
-    document.execCommand("copy"); t.remove();
-  }
-}
-const joinLink = (code) => `${location.origin}${location.pathname}#/join/${code}`;
-
-document.addEventListener("input", (e) => { if (e.target.id === "tbl-size") tableSize = e.target.value; });
-document.addEventListener("click", async (e) => {
-  const th = e.target.closest("[data-theme-set]");
-  if (th) { applyTheme(th.dataset.themeSet); return; }
-  const c = e.target.closest("[data-copy]");
-  if (c) { await copy(c.dataset.copy); toast("Copié !"); return; }
-  const av = e.target.closest("[data-avatar]");
-  if (av && curState) {
-    const mine = curState.players.find((p) => p.user_id === curCtx.uid);
-    if (mine) openAvatarPicker({ tid: curState.tournament.id, players: curState.players, me: mine });
-    return;
-  }
-  const qr = e.target.closest("[data-qr]");
-  if (qr) { showQr(qr.dataset.qr, qr.dataset.qrcode); return; }
-  const dr = e.target.closest("[data-draw]");
-  if (dr) {
-    const size = Number(String(tableSize).trim());
-    if (!Number.isInteger(size) || size < 2 || size > 12) { toast("Joueurs par table : entre 2 et 12."); return; }
-    if (dr.dataset.has === "1" && !confirm("Refaire le tirage ? Les places actuelles seront remplacées.")) return;
-    dr.disabled = true;
-    try {
-      await rpc("admin_draw_seats", { p_tid: dr.dataset.draw, p_table_size: size });
-      toast("Places tirées au sort !");
-      if (reloadCurrent) reloadCurrent();
-    } catch (ex) { toast(friendly(ex)); }
-    dr.disabled = false;
-    return;
-  }
-const st = e.target.closest("[data-start]");
-if (st) {
-  st.disabled = true;
-
-  try {
-    await rpc("admin_start", { p_tid: st.dataset.start });
-    toast("Tournoi démarré !");
-  } catch (ex) {
-    toast(friendly(ex));
-    st.disabled = false;
-  }
-
-  return;
-}
-  const s = e.target.closest("[data-share]");
-  if (s) {
-    const url = s.dataset.share;
-    if (navigator.share) {
-      try { await navigator.share({ title: "Poker Tournoi", text: "Rejoins mon tournoi de poker !", url }); return; }
-      catch (err) { if (err.name === "AbortError") return; }
-    }
-    await copy(url); toast("Lien copié !");
-  }
+export const sb = createClient(URL_CLEAN, SUPABASE_ANON_KEY.trim(), {
+  auth: { persistSession: true, autoRefreshToken: true },
+  realtime: { params: { eventsPerSecond: 10 } },
 });
 
-/* ---------- routeur ---------- */
-async function route() {
-  routeId++;
-  if (stopWatch) { stopWatch(); stopWatch = null; }
-  setConn(true);
-  window.scrollTo(0, 0);
-  const [, page = "", arg = ""] = location.hash.split("/");
-  const code = decodeURIComponent(arg).toUpperCase();
-
-  if (!CONFIG_OK) return viewSetup();
-  if (page === "create") return viewCreate();
-  if (page === "created") return viewCreated(code);
-  if (page === "join") return viewJoin(code);
-  if (page === "t") return viewLobby(code);
-  return viewHome();
-}
-window.addEventListener("hashchange", route);
-route();
-
-/* ---------- configuration manquante ---------- */
-function viewSetup() {
-  app.innerHTML = `<section class="screen center"><div class="card">
-    <h1>Configuration requise</h1>
-    <p class="sub">Renseignez l’URL et la clé anon de votre projet Supabase dans <b>js/config.js</b>, puis redéployez.</p>
-  </div></section>`;
+/* ---------- Session anonyme (identité du joueur sur cet appareil) ---------- */
+export async function ensureSession() {
+  const { data } = await sb.auth.getSession();
+  if (data.session) return data.session;
+  const { data: d, error } = await sb.auth.signInAnonymously();
+  if (error) throw error;
+  return d.session;
 }
 
-/* ---------- accueil ---------- */
-function viewHome() {
-  const last = getLast();
-  app.innerHTML = `<section class="screen center">
-    <div class="logo">♠</div>
-    <h1 class="big-title">Poker Tournoi</h1>
-    <p class="sub">Gérez votre tournoi en temps réel, du premier jeton au dernier.</p>
-    <a class="btn primary big" href="#/create">Créer un tournoi</a>
-    <a class="btn big" href="#/join">Rejoindre un tournoi</a>
-    ${last ? `<a class="btn" href="#/t/${esc(last)}">Reprendre le tournoi ${esc(last)}</a>` : ""}
-  </section>`;
+/* ---------- Messages d'erreur lisibles ---------- */
+export function friendly(e) {
+  const m = (e && e.message) || String(e);
+  console.error("[poker]", e);
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(m))
+    return `Impossible de joindre ${URL_CLEAN.replace(/^https?:\/\//, "")}. Vérifiez l’URL dans config.js, que le projet Supabase est actif, et votre réseau.`;
+  if (/anonymous sign-ins are disabled/i.test(m))
+    return "La connexion anonyme est désactivée dans Supabase (Authentication > Sign In / Providers).";
+  return m;
 }
 
-/* ---------- création ---------- */
-const DEFAULT_ROWS = [[10, 20], [20, 40], [30, 60], [40, 80], [50, 100], [75, 150], [100, 200],
-  [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [800, 1600]];
+/* ---------- Appel des fonctions serveur ---------- */
+export async function rpc(name, args = {}) {
+  await ensureSession();
+  const { data, error } = await sb.rpc(name, args);
+  if (error) throw new Error(friendly(error));
+  return data;
+}
 
-function viewCreate() {
-  let rows = DEFAULT_ROWS.map(([s, b]) => ({ sb: s, bb: b, ante: 0 }));
-  app.innerHTML = `<section class="screen">
-    <header class="top"><a class="back" href="#/" aria-label="Retour">←</a><h1>Nouveau tournoi</h1></header>
-    <form id="f" class="stack" novalidate>
-      <label class="field"><span>Nom du tournoi</span>
-        <input id="name" maxlength="60" autocomplete="off" placeholder="Ex. : Poker du vendredi"></label>
-      <div class="grid2">
-        <label class="field"><span>Joueurs maximum</span><input id="max" inputmode="numeric" value="10"></label>
-        <label class="field"><span>Stack initial</span><input id="stack" inputmode="numeric" value="1600"></label>
-      </div>
-      <label class="field"><span>Durée d’un niveau (minutes)</span><input id="dur" inputmode="numeric" value="15"></label>
-      <label class="field"><span>Buy-in par joueur (€) — 0 si pas de prizepool</span><input id="buyin" inputmode="decimal" value="0"></label>
-      <div class="card" id="pzBox" hidden>
-        <h2>Répartition des gains</h2>
-        <div class="grid3">
-          <label class="field"><span>1er (%)</span><input id="pc1" inputmode="decimal" value="50"></label>
-          <label class="field"><span>2e (%)</span><input id="pc2" inputmode="decimal" value="30"></label>
-          <label class="field"><span>3e (%)</span><input id="pc3" inputmode="decimal" value="20"></label>
-        </div>
-        <p class="hint" id="pzHint">Total : 100 % ✓</p>
-        <p class="hint">Mettez 0 au 3e (ou aux 2e et 3e) pour ne payer que 2 places (ou 1). Modifiable ensuite dans « Gérer ».</p>
-      </div>
+/* ---------- Mémoire locale (secret admin, dernier tournoi) ---------- */
+const KEY = "poker.v1";
+function read() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
+}
+function write(o) {
+  try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* stockage indisponible */ }
+}
+export function saveEntry(code, entry) {
+  const s = read();
+  s.t = s.t || {};
+  s.t[code] = { ...(s.t[code] || {}), ...entry };
+  s.last = code;
+  write(s);
+}
+export const getEntry = (code) => (read().t || {})[code] || null;
+export const getLast = () => read().last || null;
+export function setLast(code) {
+  const s = read();
+  s.last = code;
+  write(s);
+}
 
-      <div class="card">
-        <h2>Structure des blindes</h2>
-        <div id="rows"></div>
-        <button type="button" class="btn small" id="addRow">+ Ajouter un niveau</button>
-        <p class="hint">Les antes sont à 0 par défaut : saisissez-les si vous en utilisez.</p>
-      </div>
+/* ---------- Synchronisation temps réel + reconnexion automatique ----------
+   - charge l'état complet depuis la base,
+   - se réabonne aux changements (tournoi, joueurs, niveaux),
+   - recharge tout au retour du réseau / de l'onglet, et toutes les 20 s par sécurité. */
+export function watchTournament(tid, onData, onStatus = () => {}) {
+  let stopped = false, channel = null, timer = null, retry = null;
 
-      <div class="grid2">
-        <label class="field"><span>Pause tous les N niveaux</span><input id="brkEvery" inputmode="numeric" value="4"></label>
-        <label class="field"><span>Durée de la pause (min)</span><input id="brkDur" inputmode="numeric" value="10"></label>
-      </div>
-      <p class="hint">Mettez 0 pour ne pas avoir de pause.</p>
-
-      <label class="switch-row"><input type="checkbox" id="rebuy"> Recaves autorisées</label>
-      <div class="stack" id="rebBox" hidden>
-        <label class="field"><span>Recaves possibles jusqu’au niveau n° (vide = jusqu’à la fin)</span>
-          <input id="rebLvl" inputmode="numeric" placeholder="Ex. : 6"></label>
-        <label class="field"><span>Nombre maximum de recaves par joueur (vide = illimité)</span>
-          <input id="rebMax" inputmode="numeric" placeholder="Ex. : 2"></label>
-        <p class="hint">Les recaves se ferment automatiquement au niveau indiqué ou quand un joueur atteint son maximum.</p>
-      </div>
-
-      <label class="field"><span>Inscriptions encore ouvertes après le démarrage (minutes)</span>
-        <input id="reg" inputmode="numeric" value="0"></label>
-      <p class="hint">Avant le démarrage, les inscriptions sont toujours ouvertes. 0 = closes dès le lancement.</p>
-
-      <p class="error" id="err" role="alert"></p>
-      <button class="btn primary big" id="go" type="submit">Créer le tournoi</button>
-    </form>
-  </section>`;
-
-  const renderRows = () => {
-    $("#rows").innerHTML = `<div class="blind-head"><span>#</span><span>Petite</span><span>Grosse</span><span>Ante</span><span></span></div>` +
-      rows.map((r, i) => `<div class="blind-row">
-        <span class="lvl">${i + 1}</span>
-        <input inputmode="numeric" data-i="${i}" data-k="sb" value="${esc(r.sb)}" aria-label="Petite blinde, niveau ${i + 1}">
-        <input inputmode="numeric" data-i="${i}" data-k="bb" value="${esc(r.bb)}" aria-label="Grosse blinde, niveau ${i + 1}">
-        <input inputmode="numeric" data-i="${i}" data-k="ante" value="${esc(r.ante)}" aria-label="Ante, niveau ${i + 1}">
-        <button type="button" class="icon" data-del="${i}" aria-label="Supprimer le niveau ${i + 1}">✕</button>
-      </div>`).join("");
-  };
-  renderRows();
-
-  $("#rows").addEventListener("input", (e) => {
-    const i = e.target.dataset.i;
-    if (i !== undefined) rows[i][e.target.dataset.k] = e.target.value;
-  });
-  $("#rows").addEventListener("click", (e) => {
-    const d = e.target.closest("[data-del]");
-    if (d && rows.length > 1) { rows.splice(Number(d.dataset.del), 1); renderRows(); }
-  });
-  $("#addRow").addEventListener("click", () => {
-    const l = rows[rows.length - 1] || { sb: 25, bb: 50, ante: 0 };
-    rows.push({ sb: Number(l.sb) * 2 || 50, bb: Number(l.bb) * 2 || 100, ante: l.ante });
-    renderRows();
-  });
-  $("#rebuy").addEventListener("change", (e) => { $("#rebBox").hidden = !e.target.checked; });
-  const syncPz = () => {
-    $("#pzBox").hidden = !(Number($("#buyin").value.replace(",", ".")) > 0);
-    const s = ["#pc1", "#pc2", "#pc3"].reduce((a, id) => a + (Number($(id).value.replace(",", ".")) || 0), 0);
-    $("#pzHint").textContent = `Total : ${Math.round(s * 100) / 100} %` + (Math.abs(s - 100) > 0.01 ? " — doit faire 100" : " ✓");
-  };
-  ["#buyin", "#pc1", "#pc2", "#pc3"].forEach((id) => $(id).addEventListener("input", syncPz));
-
-  $("#f").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const err = $("#err");
-    const fail = (m) => { err.textContent = m; };
-    err.textContent = "";
-    const int = (sel) => { const v = $(sel).value.trim(); return v === "" ? 0 : Number(v); };
-    const isInt = Number.isInteger;
-
-    const name = $("#name").value.trim();
-    const maxP = int("#max"), stack = int("#stack"), dur = int("#dur");
-    const brkEvery = int("#brkEvery"), brkDur = int("#brkDur"), regMin = int("#reg");
-    const reb = $("#rebuy").checked;
-    const rebRaw = $("#rebLvl").value.trim();
-    const buyIn = Number($("#buyin").value.replace(",", ".")) || 0;
-
-    if (!name) return fail("Donnez un nom au tournoi.");
-    if (!isInt(maxP) || maxP < 2 || maxP > 500) return fail("Le nombre de joueurs doit être entre 2 et 500.");
-    if (!isInt(stack) || stack <= 0) return fail("Le stack initial doit être un nombre positif.");
-    if (!isInt(dur) || dur <= 0) return fail("La durée d’un niveau doit être d’au moins 1 minute.");
-    if (!isInt(brkEvery) || brkEvery < 0 || !isInt(brkDur) || brkDur < 0) return fail("Réglage des pauses invalide.");
-    if (!isInt(regMin) || regMin < 0) return fail("La durée des inscriptions est invalide.");
-    if (buyIn < 0 || buyIn > 100000) return fail("Le buy-in est invalide.");
-    const rebMaxRaw = $("#rebMax").value.trim();
-    const rebMax = rebMaxRaw === "" ? null : Number(rebMaxRaw);
-    if (reb && rebMax !== null && (!isInt(rebMax) || rebMax < 1)) return fail("Le maximum de recaves doit être un entier d’au moins 1.");
-    let pcs = [];
-    if (buyIn > 0) {
-      pcs = ["#pc1", "#pc2", "#pc3"].map((id) => Number($(id).value.replace(",", ".")) || 0);
-      while (pcs.length > 1 && pcs[pcs.length - 1] === 0) pcs.pop();
-      if (pcs.some((x) => x <= 0)) return fail("Renseignez les pourcentages des places payées, sans trou.");
-      const sum = pcs.reduce((a, x) => a + x, 0);
-      if (Math.abs(sum - 100) > 0.01) return fail(`La répartition des gains doit totaliser 100 % (actuellement ${Math.round(sum * 100) / 100} %).`);
-    }
-    for (let i = 0; i < rows.length; i++) {
-      const s = Number(rows[i].sb), b = Number(rows[i].bb), a = Number(rows[i].ante || 0);
-      if (!isInt(s) || s <= 0 || !isInt(b) || b < s || !isInt(a) || a < 0)
-        return fail(`Niveau ${i + 1} : la grosse blinde doit être supérieure ou égale à la petite, et l’ante positive ou nulle.`);
-    }
-
-    const levels = [], playIdx = [];
-    rows.forEach((r, i) => {
-      levels.push({ small_blind: Number(r.sb), big_blind: Number(r.bb), ante: Number(r.ante || 0), duration_min: dur });
-      playIdx.push(levels.length);
-      if (brkEvery > 0 && brkDur > 0 && (i + 1) % brkEvery === 0 && i < rows.length - 1)
-        levels.push({ is_break: true, duration_min: brkDur });
-    });
-
-    let rebuyUntil = null;
-    if (reb && rebRaw !== "") {
-      const n = Number(rebRaw);
-      if (!isInt(n) || n < 1 || n > rows.length) return fail(`Le niveau de fin des recaves doit être entre 1 et ${rows.length}.`);
-      rebuyUntil = playIdx[n - 1];
-      if (levels[rebuyUntil] && levels[rebuyUntil].is_break) rebuyUntil += 1; // recaves ouvertes pendant la pause suivante
-    }
-
-    const btn = $("#go");
-    btn.disabled = true;
+  const load = async () => {
+    clearTimeout(retry);
     try {
-      const res = await rpc("create_tournament", {
-        p_name: name, p_max_players: maxP, p_starting_stack: stack,
-        p_rebuys_allowed: reb, p_rebuy_until_level: rebuyUntil,
-        p_registration_minutes: regMin, p_levels: levels,
+      await ensureSession();
+      const [t, p, l] = await Promise.all([
+        sb.from("tournaments").select("*").eq("id", tid).single(),
+        sb.from("players").select("*").eq("tournament_id", tid).order("joined_at"),
+        sb.from("blind_levels").select("*").eq("tournament_id", tid).order("level"),
+      ]);
+      const err = t.error || p.error || l.error;
+      if (err) throw err;
+      if (stopped) return;
+      onData({ tournament: t.data, players: p.data, levels: l.data });
+      onStatus(true);
+    } catch (e) {
+      if (stopped) return;
+      onStatus(false);
+      retry = setTimeout(load, 3000);
+    }
+  };
+
+  const reload = () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 120);
+  };
+
+  const subscribe = () => {
+    channel = sb.channel(`tournoi-${tid}-${Date.now()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "tournaments", filter: `id=eq.${tid}` }, reload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "players", filter: `tournament_id=eq.${tid}` }, reload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "blind_levels", filter: `tournament_id=eq.${tid}` }, reload)
+      .subscribe((status) => {
+        if (stopped) return;
+        if (status === "SUBSCRIBED") load();
+        else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) onStatus(false);
       });
-      if (buyIn > 0) {
-        try { await rpc("admin_set_prize", { p_tid: res.tournament_id, p_buy_in: buyIn, p_percents: pcs }); }
-        catch { /* réglable ensuite dans « Gérer » */ }
-      }
-      if (reb && rebMax !== null) {
-        try { await rpc("admin_set_rebuy_limit", { p_tid: res.tournament_id, p_max: rebMax }); }
-        catch { /* migration SQL de l’étape 5 non appliquée */ }
-      }
-      saveEntry(res.code, { tid: res.tournament_id, secret: res.admin_secret });
-      location.hash = `#/created/${res.code}`;
-    } catch (ex) {
-      fail(friendly(ex));
-      btn.disabled = false;
+  };
+
+  const wake = () => {
+    if (stopped || document.visibilityState === "hidden") return;
+    load();
+    if (channel && channel.state !== "joined" && channel.state !== "joining") {
+      sb.removeChannel(channel);
+      subscribe();
     }
-  });
+  };
+
+  window.addEventListener("online", wake);
+  document.addEventListener("visibilitychange", wake);
+  const safety = setInterval(() => { if (!stopped) load(); }, 20000);
+
+  load();
+  subscribe();
+
+  const stop = () => {
+    stopped = true;
+    clearTimeout(timer);
+    clearTimeout(retry);
+    clearInterval(safety);
+    window.removeEventListener("online", wake);
+    document.removeEventListener("visibilitychange", wake);
+    if (channel) sb.removeChannel(channel);
+  };
+  stop.reload = load;
+  return stop;
 }
 
-/* ---------- tournoi créé : code + secret ---------- */
-function viewCreated(code) {
-  const entry = getEntry(code);
-  if (!entry) { location.hash = `#/t/${code}`; return; }
-  const link = joinLink(code);
-  app.innerHTML = `<section class="screen">
-    <header class="top"><h1>Tournoi créé ✔</h1></header>
-    <div class="card center">
-      <div class="label">Code à donner aux joueurs</div>
-      <div class="code">${esc(code)}</div>
-      <div class="row">
-        <button class="btn small" data-copy="${esc(code)}">Copier le code</button>
-        <button class="btn small" data-share="${esc(link)}">Partager le lien</button>
-        <button class="btn small" data-qr="${esc(link)}" data-qrcode="${esc(code)}">QR code</button>
-      </div>
-    </div>
-    <div class="card">
-      <div class="label">Secret administrateur</div>
-      <div class="secret">${esc(entry.secret)}</div>
-      <button class="btn small" data-copy="${esc(entry.secret)}">Copier le secret</button>
-      <p class="hint">Gardez-le précieusement : il permet de retrouver l’administration depuis un autre appareil ou si vous effacez les données du navigateur. Ne le partagez pas aux joueurs.</p>
-    </div>
-    <a class="btn primary big" href="#/t/${esc(code)}">Ouvrir le salon</a>
-  </section>`;
-}
-
-/* ---------- rejoindre / récupérer l'administration ---------- */
-function viewJoin(prefill) {
-  app.innerHTML = `<section class="screen">
-    <header class="top"><a class="back" href="#/" aria-label="Retour">←</a><h1>Rejoindre un tournoi</h1></header>
-    <form id="f" class="stack" novalidate>
-      <label class="field"><span>Code du tournoi</span>
-        <input id="code" class="code-input" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(prefill)}"></label>
-      <label class="field"><span>Votre pseudo</span>
-        <input id="nick" maxlength="20" autocomplete="nickname" placeholder="Ex. : Alex"></label>
-      <p class="error" id="err" role="alert"></p>
-      <button class="btn primary big" id="go" type="submit">Rejoindre</button>
-    </form>
-    <details>
-      <summary>Je suis l’organisateur</summary>
-      <div class="stack">
-        <label class="field"><span>Secret administrateur</span>
-          <input id="secret" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-        <p class="error" id="err2" role="alert"></p>
-        <button type="button" class="btn" id="claim">Récupérer l’administration</button>
-      </div>
-    </details>
-  </section>`;
-  const codeEl = $("#code");
-  codeEl.addEventListener("input", () => { codeEl.value = codeEl.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); });
-  if (prefill) $("#nick").focus();
-
-  $("#f").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const err = $("#err"), btn = $("#go");
-    err.textContent = "";
-    const code = codeEl.value.trim().toUpperCase(), nick = $("#nick").value.trim();
-    if (code.length !== 6) { err.textContent = "Le code contient 6 caractères."; return; }
-    if (nick.length < 2) { err.textContent = "Le pseudo doit contenir au moins 2 caractères."; return; }
-    btn.disabled = true;
-    try {
-      const tid = await rpc("join_tournament", { p_code: code, p_nickname: nick });
-      saveEntry(code, { tid });
-      location.hash = `#/t/${code}`;
-    } catch (ex) {
-      err.textContent = friendly(ex);
-      btn.disabled = false;
-    }
-  });
-
-  $("#claim").addEventListener("click", async () => {
-    const err = $("#err2"), btn = $("#claim");
-    err.textContent = "";
-    const code = codeEl.value.trim().toUpperCase(), secret = $("#secret").value.trim();
-    if (code.length !== 6 || !secret) { err.textContent = "Saisissez le code du tournoi et le secret."; return; }
-    btn.disabled = true;
-    try {
-      const tid = await rpc("claim_admin", { p_code: code, p_secret: secret });
-      saveEntry(code, { tid, secret });
-      location.hash = `#/t/${code}`;
-    } catch (ex) {
-      err.textContent = friendly(ex);
-      btn.disabled = false;
-    }
-  });
-}
-
-/* ---------- salon d'attente (temps réel) ---------- */
-async function viewLobby(code) {
-  const token = routeId;
-  app.innerHTML = spinner();
-  try {
-    const session = await ensureSession();
-    const { data: t, error } = await sb.from("tournaments").select("id").eq("code", code).maybeSingle();
-    if (error) throw error;
-    if (token !== routeId) return;
-    if (!t) {
-      toast("Inscrivez-vous d’abord pour rejoindre ce tournoi.");
-      location.hash = `#/join/${code}`;
-      return;
-    }
-    const isAdmin = await rpc("is_admin", { p_tid: t.id });
-    if (token !== routeId) return;
-    setLast(code);
-    const ctx = { uid: session.user.id, isAdmin, code };
-    let dash = null, mode = null, finalEvents = null, lastState = null;
-    // Journal des éliminations (pour les trophées) : chargé une seule fois à la fin du tournoi
-    const loadFinalEvents = async () => {
-      finalEvents = [];
-      try {
-        const { data, error } = await sb.from("elimination_events").select("*").eq("tournament_id", t.id).order("id");
-        if (error) throw error;
-        finalEvents = data || [];
-        if (token === routeId && mode === "final" && lastState) renderFinal(app, lastState, ctx, finalEvents);
-      } catch { /* trophées indisponibles : le reste de l’écran fonctionne */ }
-    };
-    let dealerWheelShown = false;
-    const stop = watchTournament(t.id, (state) => {
-      if (token !== routeId) return;
-      curState = state; curCtx = ctx;
-      const st = state.tournament.status;
-      const dealerId = state.tournament.dealer_player_id;
-
-if (
-  st === "running" &&
-  dealerId &&
-  !dealerWheelShown &&
-  state.players.some((p) => p.id === dealerId)
-) {
-  dealerWheelShown = true;
-
-  openDealerWheel({
-    players: state.players,
-    dealerId,
-  });
-}
-      const m = st === "registration" ? "lobby" : st === "finished" ? "final" : "dash";
-      if (m !== mode) {
-        if (dash) { dash.destroy(); dash = null; }
-        mode = m;
-        app.innerHTML = "";
-        document.body.classList.toggle("dash-mode", m !== "lobby");
-        if (m === "dash") dash = mountDashboard(app, { ...ctx, tid: t.id, refresh: () => stop.reload && stop.reload() });
-      }
-      if (m === "lobby") renderLobby(state, ctx);
-      else if (m === "final") {
-        lastState = state;
-        renderFinal(app, state, ctx, finalEvents || []);
-        if (finalEvents === null) loadFinalEvents();
-      }
-      else dash.update(state);
-      refreshAvatarPicker(state.players);
-      maybePromptAvatar(state, ctx);
-    }, setConn);
-    reloadCurrent = () => stop.reload && stop.reload();
-    stopWatch = () => { stop(); if (dash) dash.destroy(); document.body.classList.remove("dash-mode"); };
-  } catch (ex) {
-    if (token !== routeId) return;
-    app.innerHTML = `<section class="screen center"><div class="card">
-      <p class="error">${esc(friendly(ex))}</p>
-      <button class="btn" onclick="location.reload()">Réessayer</button>
-      <a class="btn" href="#/">Accueil</a></div></section>`;
+/* ---------- Horloge serveur : décalage mesuré (meilleur aller-retour sur 4 essais) ---------- */
+let clockOffset = 0;
+export const serverNow = () => Date.now() + clockOffset;
+// Les dates Postgres ont des microsecondes : on les ramène aux millisecondes (compatible Safari)
+export const parseTs = (s) => Date.parse(String(s).replace(/(\.\d{3})\d+/, "$1"));
+export async function syncClock(samples = 4) {
+  let best = null;
+  for (let i = 0; i < samples; i++) {
+    const t0 = Date.now();
+    const s = await rpc("get_server_time");
+    const t1 = Date.now();
+    const rtt = t1 - t0;
+    const off = parseTs(s) + rtt / 2 - t1;
+    if (!best || rtt < best.rtt) best = { rtt, off };
   }
-}
-
-function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
-  const status = { registration: "Inscriptions ouvertes", running: "En cours", paused: "En pause", finished: "Terminé" }[t.status];
-  const entry = getEntry(code);
-  const notice = t.status === "registration" ? "" :
-    `<div class="card"><p class="sub">Le tournoi a démarré. Le tableau de bord arrive à l’étape suivante.</p></div>`;
-  app.innerHTML = `<section class="screen">
-    <header class="top"><a class="back" href="#/" aria-label="Accueil">←</a><h1>${esc(t.name)}</h1></header>
-    <div class="card center">
-      <div class="label">Code du tournoi</div>
-      <div class="code">${esc(t.code)}</div>
-      <div class="row">
-        <button class="btn small" data-copy="${esc(t.code)}">Copier le code</button>
-        <button class="btn small" data-share="${esc(joinLink(t.code))}">Partager le lien</button>
-        <button class="btn small" data-qr="${esc(joinLink(t.code))}" data-qrcode="${esc(t.code)}">QR code</button>
-      </div>
-    </div>
-    <div class="chips">
-      <span class="chip ${t.status === "running" ? "live" : ""}">${status}</span>
-      <span class="chip">Stack ${fmt(t.starting_stack)}</span>
-      <span class="chip">Recaves : ${t.rebuys_allowed ? "oui" : "non"}${t.rebuys_allowed && t.max_rebuys_per_player ? ` (max ${t.max_rebuys_per_player})` : ""}</span>
-      ${Number(t.buy_in) > 0 ? `<span class="chip">Buy-in ${Number(t.buy_in).toLocaleString("fr-FR")} €</span>` : ""}
-    </div>
-    ${notice}
-    ${avatarCard(players, uid)}
-    <div class="card"><div class="label">Thème</div>${themeButtons()}</div>
-    ${seatingCard(players, uid)}
-    <div class="card">
-      <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
-      ${players.length ? `<ul class="players">${players.map((p) => `<li>
-          <span class="avatar">${esc(avEmoji(p) || [...p.nickname][0].toUpperCase())}</span>
-          <span class="pname">${esc(p.nickname)}</span>
-          ${p.user_id === uid ? `<span class="badge">Vous</span>` : ""}
-          ${p.status === "eliminated" ? `<span class="badge out">Éliminé</span>` : ""}
-        </li>`).join("")}</ul>` : `<p class="empty">Aucun joueur inscrit pour le moment.</p>`}
-    </div>
-    ${isAdmin ? `<div class="card">
-      <h2>Organisateur</h2>
-      <p class="sub">Vous avez les droits d’administration sur ce tournoi.</p>
-      ${t.status !== "finished" ? `<div class="draw"><label class="field"><span>Joueurs par table</span><input id="tbl-size" inputmode="numeric" value="${esc(tableSize)}"></label><button class="btn" data-draw="${t.id}" data-has="${players.some((p) => p.table_no != null) ? 1 : 0}">🎲 ${players.some((p) => p.table_no != null) ? "Refaire le tirage" : "Tirer au sort les places"}</button></div>` : ""}
-      ${t.status === "registration" ? `<button class="btn primary big" data-start="${t.id}" ${players.length < 2 ? "disabled" : ""}>Démarrer le tournoi</button>
-      ${players.length < 2 ? `<p class="hint">Il faut au moins 2 joueurs inscrits pour démarrer (actuellement ${players.length}).</p>` : ""}` : ""}
-      ${entry && entry.secret ? `<button class="btn small" data-copy="${esc(entry.secret)}">Copier le secret administrateur</button>` : ""}
-    </div>` : ""}
-  </section>`;
-}
-
-/* ---------- plan de table (tirage au sort) ---------- */
-function seatingCard(players, uid) {
-  const seated = players.filter((p) => p.table_no != null)
-    .sort((a, b) => a.table_no - b.table_no || a.seat_no - b.seat_no);
-  if (!seated.length) return "";
-  const me = seated.find((p) => p.user_id === uid);
-  const tables = [...new Set(seated.map((p) => p.table_no))];
-  return `<div class="card seats"><h2>Placement aux tables</h2>
-    ${me ? `<div class="myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
-    ${tables.map((n) => `<div class="tbl"><h3>Table ${n}</h3><ul>${seated.filter((p) => p.table_no === n)
-      .map((p) => `<li class="${p.user_id === uid ? "me" : ""}"><span class="seat">${p.seat_no}</span>${esc((avEmoji(p) ? avEmoji(p) + " " : "") + p.nickname)}</li>`).join("")}</ul></div>`).join("")}
-  </div>`;
-}
-
-/* ---------- QR code plein écran (touchez pour fermer) ---------- */
-async function showQr(link, code) {
-  let ov = document.getElementById("qr-ov");
-  if (!ov) {
-    ov = document.createElement("div");
-    ov.id = "qr-ov";
-    ov.className = "qr-ov";
-    ov.addEventListener("click", () => { ov.hidden = true; });
-    document.body.appendChild(ov);
-  }
-  ov.hidden = false;
-  ov.innerHTML = `<div class="qr-card"><div class="qr-box" id="qr-box"><div class="spinner"></div></div>
-    <div class="qr-code">${esc(code || "")}</div><p class="qr-hint">Scannez pour rejoindre · touchez pour fermer</p></div>`;
-  const svg = await qrSvg(link);
-  const box = ov.querySelector("#qr-box");
-  if (box) box.innerHTML = svg || `<p class="qr-err">QR code indisponible. Utilisez le code ou le lien.</p>`;
-}
-
-/* ---------- avatar : carte du salon + ouverture unique de la grille de choix ---------- */
-function avatarCard(players, uid) {
-  const me = players.find((p) => p.user_id === uid);
-  if (!me) return "";
-  const a = avatarOf(me);
-  return `<div class="card avcard"><span class="bigav">${a ? a.e : "🎭"}</span>
-    <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
-    <button class="btn small" data-avatar="1">🎭 ${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
-}
-function maybePromptAvatar(state, ctx) {
-  const me = state.players.find((p) => p.user_id === ctx.uid);
-  if (!me || me.avatar || state.tournament.status === "finished" || avatarPrompted.has(me.id)) return;
-  avatarPrompted.add(me.id);
-  openAvatarPicker({ tid: state.tournament.id, players: state.players, me });
+  clockOffset = best.off;
 }
