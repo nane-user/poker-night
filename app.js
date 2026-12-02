@@ -69,15 +69,20 @@ document.addEventListener("click", async (e) => {
     dr.disabled = false;
     return;
   }
-  const st = e.target.closest("[data-start]");
-  if (st) {
-    st.disabled = true;
+const st = e.target.closest("[data-start]");
+if (st) {
+  st.disabled = true;
+
   try {
-  await rpc("admin_start", { p_tid: st.dataset.start });
-  toast("Tournoi démarré !");
-    catch (ex) { toast(friendly(ex)); st.disabled = false; }
-    return;
+    await rpc("admin_start", { p_tid: st.dataset.start });
+    toast("Tournoi démarré !");
+  } catch (ex) {
+    toast(friendly(ex));
+    st.disabled = false;
   }
+
+  return;
+}
   const s = e.target.closest("[data-share]");
   if (s) {
     const url = s.dataset.share;
