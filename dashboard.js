@@ -331,7 +331,9 @@ if (rng) {
     rng.value = chips === null ? 0 : chips;
   }
 }
-  async function openStack() {
+} 
+
+async function openStack() {
     const me = S && S.players.find((p) => p.user_id === ctx.uid);
     if (!me) return;
     stackOpen = true;
