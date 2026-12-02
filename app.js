@@ -1,8 +1,7 @@
 import {
   CONFIG_OK, sb, rpc, ensureSession, friendly, watchTournament,
-  saveEntry, getEntry, getLast, setLast, serverNow, parseTs,
+  saveEntry, getEntry, getLast, setLast,
 } from "./api.js";
-import { openDealerWheel } from "./wheel.js";
 import { mountDashboard, renderFinal } from "./dashboard.js";
 import { qrSvg } from "./qr.js";
 import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
@@ -436,7 +435,6 @@ async function viewLobby(code) {
       else dash.update(state);
       refreshAvatarPicker(state.players);
       maybePromptAvatar(state, ctx);
-      maybeDealerWheel(state);
     }, setConn);
     reloadCurrent = () => stop.reload && stop.reload();
     stopWatch = () => { stop(); if (dash) dash.destroy(); document.body.classList.remove("dash-mode"); };
@@ -535,16 +533,6 @@ function avatarCard(players, uid) {
     <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
     <button class="btn small" data-avatar="1">🎭 ${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
 }
-
-const dealerShown = new Set();
-
-function maybeDealerWheel({ tournament: t, players }) {
-  if (!t.dealer_player_id || !t.started_at || t.status === "finished" || dealerShown.has(t.id)) return;
-  dealerShown.add(t.id);
-  if (serverNow() - parseTs(t.started_at) > 60000) return;
-  openDealerWheel({ players, dealerId: t.dealer_player_id });
-}
-
 function maybePromptAvatar(state, ctx) {
   const me = state.players.find((p) => p.user_id === ctx.uid);
   if (!me || me.avatar || state.tournament.status === "finished" || avatarPrompted.has(me.id)) return;
