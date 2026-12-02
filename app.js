@@ -2,7 +2,7 @@ import {
   CONFIG_OK, sb, rpc, ensureSession, friendly, watchTournament,
   saveEntry, getEntry, getLast, setLast, syncClock, serverNow, parseTs,
 } from "./api.js";
-import { mountDashboard, renderFinal } from "./dashboard.js";
+import { mountDashboard, renderFinal, seatTables } from "./dashboard.js";
 import { openDealerWheel } from "./wheel.js";
 import { qrSvg } from "./qr.js";
 import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
@@ -505,15 +505,12 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
 
 /* ---------- plan de table (tirage au sort) ---------- */
 function seatingCard(players, uid) {
-  const seated = players.filter((p) => p.table_no != null)
-    .sort((a, b) => a.table_no - b.table_no || a.seat_no - b.seat_no);
+  const seated = players.filter((p) => p.table_no != null);
   if (!seated.length) return "";
   const me = seated.find((p) => p.user_id === uid);
-  const tables = [...new Set(seated.map((p) => p.table_no))];
   return `<div class="card seats"><h2>Placement aux tables</h2>
     ${me ? `<div class="myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
-    ${tables.map((n) => `<div class="tbl"><h3>Table ${n}</h3><ul>${seated.filter((p) => p.table_no === n)
-      .map((p) => `<li class="${p.user_id === uid ? "me" : ""}"><span class="seat">${p.seat_no}</span>${esc((avEmoji(p) ? avEmoji(p) + " " : "") + p.nickname)}</li>`).join("")}</ul></div>`).join("")}
+    ${seatTables(seated, uid)}
   </div>`;
 }
 
