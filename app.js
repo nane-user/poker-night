@@ -3,6 +3,7 @@ import {
   saveEntry, getEntry, getLast, setLast,
 } from "./api.js";
 import { mountDashboard, renderFinal } from "./dashboard.js";
+import { openDealerWheel } from "./wheel.js";
 import { qrSvg } from "./qr.js";
 import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
 import { avatarOf, avEmoji } from "./avatars.js";
