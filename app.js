@@ -1,7 +1,8 @@
 import {
   CONFIG_OK, sb, rpc, ensureSession, friendly, watchTournament,
-  saveEntry, getEntry, getLast, setLast,
+  saveEntry, getEntry, getLast, setLast, serverNow, parseTs,
 } from "./api.js";
+import { openDealerWheel } from "./wheel.js";
 import { mountDashboard, renderFinal } from "./dashboard.js";
 import { qrSvg } from "./qr.js";
 import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
