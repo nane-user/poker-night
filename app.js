@@ -113,6 +113,16 @@ function viewCreate() {
       </div>
       <label class="field"><span>Durée d’un niveau (minutes)</span><input id="dur" inputmode="numeric" value="15"></label>
       <label class="field"><span>Buy-in par joueur (€) — 0 si pas de prizepool</span><input id="buyin" inputmode="decimal" value="0"></label>
+      <div class="card" id="pzBox" hidden>
+        <h2>Répartition des gains</h2>
+        <div class="grid3">
+          <label class="field"><span>1er (%)</span><input id="pc1" inputmode="decimal" value="50"></label>
+          <label class="field"><span>2e (%)</span><input id="pc2" inputmode="decimal" value="30"></label>
+          <label class="field"><span>3e (%)</span><input id="pc3" inputmode="decimal" value="20"></label>
+        </div>
+        <p class="hint" id="pzHint">Total : 100 % ✓</p>
+        <p class="hint">Mettez 0 au 3e (ou aux 2e et 3e) pour ne payer que 2 places (ou 1). Modifiable ensuite dans « Gérer ».</p>
+      </div>
 
       <div class="card">
         <h2>Structure des blindes</h2>
@@ -128,8 +138,13 @@ function viewCreate() {
       <p class="hint">Mettez 0 pour ne pas avoir de pause.</p>
 
       <label class="switch-row"><input type="checkbox" id="rebuy"> Recaves autorisées</label>
-      <label class="field" id="rebBox" hidden><span>Recaves possibles jusqu’au niveau n° (vide = jusqu’à la fin)</span>
-        <input id="rebLvl" inputmode="numeric" placeholder="Ex. : 6"></label>
+      <div class="stack" id="rebBox" hidden>
+        <label class="field"><span>Recaves possibles jusqu’au niveau n° (vide = jusqu’à la fin)</span>
+          <input id="rebLvl" inputmode="numeric" placeholder="Ex. : 6"></label>
+        <label class="field"><span>Nombre maximum de recaves par joueur (vide = illimité)</span>
+          <input id="rebMax" inputmode="numeric" placeholder="Ex. : 2"></label>
+        <p class="hint">Les recaves se ferment automatiquement au niveau indiqué ou quand un joueur atteint son maximum.</p>
+      </div>
 
       <label class="field"><span>Inscriptions encore ouvertes après le démarrage (minutes)</span>
         <input id="reg" inputmode="numeric" value="0"></label>
@@ -166,6 +181,12 @@ function viewCreate() {
     renderRows();
   });
   $("#rebuy").addEventListener("change", (e) => { $("#rebBox").hidden = !e.target.checked; });
+  const syncPz = () => {
+    $("#pzBox").hidden = !(Number($("#buyin").value.replace(",", ".")) > 0);
+    const s = ["#pc1", "#pc2", "#pc3"].reduce((a, id) => a + (Number($(id).value.replace(",", ".")) || 0), 0);
+    $("#pzHint").textContent = `Total : ${Math.round(s * 100) / 100} %` + (Math.abs(s - 100) > 0.01 ? " — doit faire 100" : " ✓");
+  };
+  ["#buyin", "#pc1", "#pc2", "#pc3"].forEach((id) => $(id).addEventListener("input", syncPz));
 
   $("#f").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -189,6 +210,17 @@ function viewCreate() {
     if (!isInt(brkEvery) || brkEvery < 0 || !isInt(brkDur) || brkDur < 0) return fail("Réglage des pauses invalide.");
     if (!isInt(regMin) || regMin < 0) return fail("La durée des inscriptions est invalide.");
     if (buyIn < 0 || buyIn > 100000) return fail("Le buy-in est invalide.");
+    const rebMaxRaw = $("#rebMax").value.trim();
+    const rebMax = rebMaxRaw === "" ? null : Number(rebMaxRaw);
+    if (reb && rebMax !== null && (!isInt(rebMax) || rebMax < 1)) return fail("Le maximum de recaves doit être un entier d’au moins 1.");
+    let pcs = [];
+    if (buyIn > 0) {
+      pcs = ["#pc1", "#pc2", "#pc3"].map((id) => Number($(id).value.replace(",", ".")) || 0);
+      while (pcs.length > 1 && pcs[pcs.length - 1] === 0) pcs.pop();
+      if (pcs.some((x) => x <= 0)) return fail("Renseignez les pourcentages des places payées, sans trou.");
+      const sum = pcs.reduce((a, x) => a + x, 0);
+      if (Math.abs(sum - 100) > 0.01) return fail(`La répartition des gains doit totaliser 100 % (actuellement ${Math.round(sum * 100) / 100} %).`);
+    }
     for (let i = 0; i < rows.length; i++) {
       const s = Number(rows[i].sb), b = Number(rows[i].bb), a = Number(rows[i].ante || 0);
       if (!isInt(s) || s <= 0 || !isInt(b) || b < s || !isInt(a) || a < 0)
@@ -220,8 +252,12 @@ function viewCreate() {
         p_registration_minutes: regMin, p_levels: levels,
       });
       if (buyIn > 0) {
-        try { await rpc("admin_set_prize", { p_tid: res.tournament_id, p_buy_in: buyIn, p_percents: [100] }); }
+        try { await rpc("admin_set_prize", { p_tid: res.tournament_id, p_buy_in: buyIn, p_percents: pcs }); }
         catch { /* réglable ensuite dans « Gérer » */ }
+      }
+      if (reb && rebMax !== null) {
+        try { await rpc("admin_set_rebuy_limit", { p_tid: res.tournament_id, p_max: rebMax }); }
+        catch { /* migration SQL de l’étape 5 non appliquée */ }
       }
       saveEntry(res.code, { tid: res.tournament_id, secret: res.admin_secret });
       location.hash = `#/created/${res.code}`;
@@ -380,7 +416,7 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
     <div class="chips">
       <span class="chip ${t.status === "running" ? "live" : ""}">${status}</span>
       <span class="chip">Stack ${fmt(t.starting_stack)}</span>
-      <span class="chip">Recaves : ${t.rebuys_allowed ? "oui" : "non"}</span>
+      <span class="chip">Recaves : ${t.rebuys_allowed ? "oui" : "non"}${t.rebuys_allowed && t.max_rebuys_per_player ? ` (max ${t.max_rebuys_per_player})` : ""}</span>
       ${Number(t.buy_in) > 0 ? `<span class="chip">Buy-in ${Number(t.buy_in).toLocaleString("fr-FR")} €</span>` : ""}
     </div>
     ${notice}
