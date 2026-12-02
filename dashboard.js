@@ -1,6 +1,6 @@
 import { sb, rpc, friendly, syncClock, serverNow, parseTs } from "./api.js";
 import { keepAwake } from "./wake.js";
-import { openWheel } from "./wheel.js";
+import { openAvatarPicker } from "./avatar-picker.js";
 import { withAv } from "./avatars.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -253,7 +253,7 @@ export function mountDashboard(root, ctx) {
       return;
     }
     ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Classement</h2><button class="sh-close" data-a="close">Fermer</button></div>
-      ${me ? `<button class="wide" data-a="wheel">🎡 ${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button>` : ""}
+      ${me ? `<button class="wide" data-a="avatar">🎭 ${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button>` : ""}
       ${me && me.status === "active" && me.table_no != null ? `<div class="sh-card gold myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
       ${hasPrize ? `<div class="sh-card gold"><h3>Prizepool · ${money(poolOf(t, players))}</h3>
         <p class="muted">${players.length} joueur(s) · ${players.reduce((a, p) => a + p.rebuys, 0)} recave(s) · buy-in ${money(t.buy_in)}</p>
@@ -267,10 +267,10 @@ export function mountDashboard(root, ctx) {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
     if (b.dataset.a === "close") return closeOverlay();
-    if (b.dataset.a === "wheel") {
+    if (b.dataset.a === "avatar") {
       closeOverlay();
       const mine = S.players.find((p) => p.user_id === ctx.uid);
-      if (mine) openWheel({ tid: ctx.tid, players: S.players, me: mine });
+      if (mine) openAvatarPicker({ tid: ctx.tid, players: S.players, me: mine });
       return;
     }
     if (b.dataset.a === "pick") {
@@ -580,20 +580,23 @@ function computeTrophies(players, events, t) {
     const kills = {};
     events.forEach((ev) => { if (ev.killer_id) kills[ev.killer_id] = (kills[ev.killer_id] || 0) + 1; });
     const maxK = Math.max(0, ...Object.values(kills));
-    if (maxK >= 2) add("🔪", "Terminator", `${maxK} éliminations`, Object.keys(kills).filter((id) => kills[id] === maxK));
+    if (maxK >= 2) add("🔪", "Mobutu", `${maxK} éliminations`, Object.keys(kills).filter((id) => kills[id] === maxK));
     const first = events[0];
     if (first.killer_id) add("🩸", "Premier sang", "A fait la première élimination", [first.killer_id]);
-    add("⚡", "Éclair", "Première victime du tournoi", [first.victim_id]);
+    add("⚡", "La Victime", "Première victime du tournoi", [first.victim_id]);
     const avenged = [];
     events.forEach((ev, i) => {
       if (ev.killer_id && events.slice(0, i).some((e0) => e0.killer_id === ev.victim_id && e0.victim_id === ev.killer_id)) avenged.push(ev.killer_id);
     });
     add("😈", "Vengeance", "A éliminé celui qui l’avait éliminé", avenged);
+    // Journal fiable seulement si au moins une élimination a un killer renseigné
+    if (t.winner_player_id && events.some((ev) => ev.killer_id) && !kills[t.winner_player_id])
+      add("🤫", "L’Assassin silencieux", "A gagné sans aucune élimination", [t.winner_player_id]);
   }
   if (players.some((p) => p.final_rank != null)) {
     add("🧟", "Le Revenant", "Recavé, puis dans les places payées", players.filter((p) => p.rebuys > 0 && p.final_rank <= paid).map((p) => p.id));
     const maxR = Math.max(0, ...players.map((p) => p.rebuys));
-    if (maxR >= 1) add("💸", "La Banque", `${maxR} recave${maxR > 1 ? "s" : ""}`, players.filter((p) => p.rebuys === maxR).map((p) => p.id));
+    if (maxR >= 1) add("💸", "Le Banquier", `${maxR} recave${maxR > 1 ? "s" : ""}`, players.filter((p) => p.rebuys === maxR).map((p) => p.id));
     if (hasPrize) add("🫧", "Roi de la bulle", "Éliminé juste avant les places payées", players.filter((p) => p.final_rank === paid + 1).map((p) => p.id));
   }
   return out;

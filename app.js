@@ -4,7 +4,7 @@ import {
 } from "./api.js";
 import { mountDashboard, renderFinal } from "./dashboard.js";
 import { qrSvg } from "./qr.js";
-import { openWheel } from "./wheel.js";
+import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
 import { avatarOf, avEmoji } from "./avatars.js";
 
 const app = document.getElementById("app");
@@ -17,7 +17,7 @@ let stopWatch = null;
 let reloadCurrent = null;
 let tableSize = 9;
 let curState = null, curCtx = null;
-const wheelPrompted = new Set();
+const avatarPrompted = new Set();
 let routeId = 0;
 
 /* ---------- utilitaires UI ---------- */
@@ -46,10 +46,10 @@ document.addEventListener("input", (e) => { if (e.target.id === "tbl-size") tabl
 document.addEventListener("click", async (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) { await copy(c.dataset.copy); toast("Copié !"); return; }
-  const wh = e.target.closest("[data-wheel]");
-  if (wh && curState) {
+  const av = e.target.closest("[data-avatar]");
+  if (av && curState) {
     const mine = curState.players.find((p) => p.user_id === curCtx.uid);
-    if (mine) openWheel({ tid: curState.tournament.id, players: curState.players, me: mine });
+    if (mine) openAvatarPicker({ tid: curState.tournament.id, players: curState.players, me: mine });
     return;
   }
   const qr = e.target.closest("[data-qr]");
@@ -433,7 +433,8 @@ async function viewLobby(code) {
         if (finalEvents === null) loadFinalEvents();
       }
       else dash.update(state);
-      maybePromptWheel(state, ctx);
+      refreshAvatarPicker(state.players);
+      maybePromptAvatar(state, ctx);
     }, setConn);
     reloadCurrent = () => stop.reload && stop.reload();
     stopWatch = () => { stop(); if (dash) dash.destroy(); document.body.classList.remove("dash-mode"); };
@@ -523,18 +524,18 @@ async function showQr(link, code) {
   if (box) box.innerHTML = svg || `<p class="qr-err">QR code indisponible. Utilisez le code ou le lien.</p>`;
 }
 
-/* ---------- avatar : carte du salon + invitation unique à tourner la roue ---------- */
+/* ---------- avatar : carte du salon + ouverture unique de la grille de choix ---------- */
 function avatarCard(players, uid) {
   const me = players.find((p) => p.user_id === uid);
   if (!me) return "";
   const a = avatarOf(me);
   return `<div class="card avcard"><span class="bigav">${a ? a.e : "🎭"}</span>
     <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
-    <button class="btn small" data-wheel="1">🎡 ${a ? "Retourner la roue" : "Tourner la roue"}</button></div>`;
+    <button class="btn small" data-avatar="1">🎭 ${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
 }
-function maybePromptWheel(state, ctx) {
+function maybePromptAvatar(state, ctx) {
   const me = state.players.find((p) => p.user_id === ctx.uid);
-  if (!me || me.avatar || state.tournament.status === "finished" || wheelPrompted.has(me.id)) return;
-  wheelPrompted.add(me.id);
-  openWheel({ tid: state.tournament.id, players: state.players, me });
+  if (!me || me.avatar || state.tournament.status === "finished" || avatarPrompted.has(me.id)) return;
+  avatarPrompted.add(me.id);
+  openAvatarPicker({ tid: state.tournament.id, players: state.players, me });
 }
