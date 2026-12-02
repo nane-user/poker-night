@@ -98,3 +98,58 @@ legend { padding: 0; }
   background: rgba(0, 0, 0, 0.88);
   box-sizing: border-box;
 }
+.wh-card {
+  width: min(100%, 440px);
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: 22px;
+  border: 1px solid var(--gold);
+  border-radius: 20px;
+  background: #123628;
+  text-align: center;
+  box-shadow: 0 15px 50px rgba(0,0,0,.7);
+}
+
+.wh-wrap {
+  position: relative;
+  width: min(75vw, 300px);
+  aspect-ratio: 1;
+  margin: 20px auto;
+}
+
+.wh-wheel {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(0deg);
+  transform-origin: center center;
+  transition: transform 5.4s cubic-bezier(0.12, 0.75, 0.15, 1);
+}
+
+.wh-pointer {
+  position: absolute;
+  z-index: 2;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--gold);
+  font-size: 30px;
+  line-height: 1;
+}
+
+.wh-sub {
+  color: var(--muted);
+  margin: 8px 0;
+}
+
+.wh-result {
+  min-height: 32px;
+  margin: 12px 0;
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 1.15rem;
+}
+
+body.no-scroll {
+  overflow: hidden;
+}
