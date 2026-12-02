@@ -1,6 +1,6 @@
 import {
   CONFIG_OK, sb, rpc, ensureSession, friendly, watchTournament,
-  saveEntry, getEntry, getLast, setLast,
+  saveEntry, getEntry, getLast, setLast, syncClock, serverNow, parseTs,
 } from "./api.js";
 import { mountDashboard, renderFinal } from "./dashboard.js";
 import { openDealerWheel } from "./wheel.js";
@@ -423,26 +423,11 @@ async function viewLobby(code) {
         if (token === routeId && mode === "final" && lastState) renderFinal(app, lastState, ctx, finalEvents);
       } catch { /* trophées indisponibles : le reste de l’écran fonctionne */ }
     };
-    let dealerWheelShown = false;
     const stop = watchTournament(t.id, (state) => {
       if (token !== routeId) return;
       curState = state; curCtx = ctx;
       const st = state.tournament.status;
-      const dealerId = state.tournament.dealer_player_id;
-
-if (
-  st === "running" &&
-  dealerId &&
-  !dealerWheelShown &&
-  state.players.some((p) => p.id === dealerId)
-) {
-  dealerWheelShown = true;
-
-  openDealerWheel({
-    players: state.players,
-    dealerId,
-  });
-}
+      maybeShowDealer(state);
       const m = st === "registration" ? "lobby" : st === "finished" ? "final" : "dash";
       if (m !== mode) {
         if (dash) { dash.destroy(); dash = null; }
@@ -564,4 +549,34 @@ function maybePromptAvatar(state, ctx) {
   if (!me || me.avatar || state.tournament.status === "finished" || avatarPrompted.has(me.id)) return;
   avatarPrompted.add(me.id);
   openAvatarPicker({ tid: state.tournament.id, players: state.players, me });
+}
+
+/* ---------- roue du dealer : seulement au lancement de la partie, une seule fois par appareil ----------
+   - le tirage doit être récent (< 30 s, heure serveur) : un rechargement plus tard ne rejoue rien ;
+   - l'appareil mémorise ce qu'il a déjà vu : un rechargement dans les 30 s ne rejoue pas non plus.
+   Repère de temps : dealer_drawn_at s'il existe, sinon le début du 1er niveau (level_started_at). */
+const DEALER_FRESH_MS = 30000;
+const dealerChecked = new Set();
+let clockReady = null;
+const ensureClock = () => (clockReady = clockReady || syncClock().catch(() => { clockReady = null; }));
+const seenGet = () => { try { return JSON.parse(localStorage.getItem("poker.dealerSeen")) || {}; } catch { return {}; } };
+const seenSet = (o) => { try { localStorage.setItem("poker.dealerSeen", JSON.stringify(o)); } catch { /* stockage indisponible */ } };
+async function maybeShowDealer(state) {
+  const t = state.tournament, dealerId = t.dealer_player_id;
+  if (t.status !== "running" || !dealerId) return;
+  const mark = t.dealer_drawn_at || dealerId;
+  const key = `${t.id}|${mark}`;
+  if (dealerChecked.has(key) || seenGet()[t.id] === mark) return;
+  const first = state.levels[0];
+  const ref = t.dealer_drawn_at || (first && t.current_level === first.level ? t.level_started_at : null);
+  if (!ref) return; // pas au lancement : pas de roue
+  dealerChecked.add(key); // une seule évaluation par chargement de page
+  await ensureClock();
+  const age = serverNow() - parseTs(ref);
+  if (!(age >= -5000 && age < DEALER_FRESH_MS)) return;
+  if (!state.players.some((p) => p.id === dealerId)) return;
+  const seen = seenGet();
+  seen[t.id] = mark;
+  seenSet(seen);
+  openDealerWheel({ players: state.players, dealerId });
 }
