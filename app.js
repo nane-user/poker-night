@@ -3,6 +3,7 @@ import {
   saveEntry, getEntry, getLast, setLast,
 } from "./api.js";
 import { mountDashboard, renderFinal } from "./dashboard.js";
+import { qrSvg } from "./qr.js";
 
 const app = document.getElementById("app");
 const $ = (s) => app.querySelector(s);
@@ -11,6 +12,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
 const fmt = (n) => Number(n).toLocaleString("fr-FR");
 
 let stopWatch = null;
+let reloadCurrent = null;
+let tableSize = 9;
 let routeId = 0;
 
 /* ---------- utilitaires UI ---------- */
@@ -35,9 +38,26 @@ async function copy(text) {
 }
 const joinLink = (code) => `${location.origin}${location.pathname}#/join/${code}`;
 
+document.addEventListener("input", (e) => { if (e.target.id === "tbl-size") tableSize = e.target.value; });
 document.addEventListener("click", async (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) { await copy(c.dataset.copy); toast("Copié !"); return; }
+  const qr = e.target.closest("[data-qr]");
+  if (qr) { showQr(qr.dataset.qr, qr.dataset.qrcode); return; }
+  const dr = e.target.closest("[data-draw]");
+  if (dr) {
+    const size = Number(String(tableSize).trim());
+    if (!Number.isInteger(size) || size < 2 || size > 12) { toast("Joueurs par table : entre 2 et 12."); return; }
+    if (dr.dataset.has === "1" && !confirm("Refaire le tirage ? Les places actuelles seront remplacées.")) return;
+    dr.disabled = true;
+    try {
+      await rpc("admin_draw_seats", { p_tid: dr.dataset.draw, p_table_size: size });
+      toast("Places tirées au sort !");
+      if (reloadCurrent) reloadCurrent();
+    } catch (ex) { toast(friendly(ex)); }
+    dr.disabled = false;
+    return;
+  }
   const st = e.target.closest("[data-start]");
   if (st) {
     st.disabled = true;
@@ -97,8 +117,8 @@ function viewHome() {
 }
 
 /* ---------- création ---------- */
-const DEFAULT_ROWS = [[25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400],
-  [300, 600], [400, 800], [500, 1000], [700, 1400], [1000, 2000]];
+const DEFAULT_ROWS = [[10, 20], [20, 40], [30, 60], [40, 80], [50, 100], [75, 150], [100, 200],
+  [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [800, 1600]];
 
 function viewCreate() {
   let rows = DEFAULT_ROWS.map(([s, b]) => ({ sb: s, bb: b, ante: 0 }));
@@ -109,7 +129,7 @@ function viewCreate() {
         <input id="name" maxlength="60" autocomplete="off" placeholder="Ex. : Poker du vendredi"></label>
       <div class="grid2">
         <label class="field"><span>Joueurs maximum</span><input id="max" inputmode="numeric" value="10"></label>
-        <label class="field"><span>Stack initial</span><input id="stack" inputmode="numeric" value="10000"></label>
+        <label class="field"><span>Stack initial</span><input id="stack" inputmode="numeric" value="1600"></label>
       </div>
       <label class="field"><span>Durée d’un niveau (minutes)</span><input id="dur" inputmode="numeric" value="15"></label>
       <label class="field"><span>Buy-in par joueur (€) — 0 si pas de prizepool</span><input id="buyin" inputmode="decimal" value="0"></label>
@@ -281,6 +301,7 @@ function viewCreated(code) {
       <div class="row">
         <button class="btn small" data-copy="${esc(code)}">Copier le code</button>
         <button class="btn small" data-share="${esc(link)}">Partager le lien</button>
+        <button class="btn small" data-qr="${esc(link)}" data-qrcode="${esc(code)}">QR code</button>
       </div>
     </div>
     <div class="card">
@@ -388,6 +409,7 @@ async function viewLobby(code) {
       else if (m === "final") renderFinal(app, state, ctx);
       else dash.update(state);
     }, setConn);
+    reloadCurrent = () => stop.reload && stop.reload();
     stopWatch = () => { stop(); if (dash) dash.destroy(); document.body.classList.remove("dash-mode"); };
   } catch (ex) {
     if (token !== routeId) return;
@@ -411,6 +433,7 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
       <div class="row">
         <button class="btn small" data-copy="${esc(t.code)}">Copier le code</button>
         <button class="btn small" data-share="${esc(joinLink(t.code))}">Partager le lien</button>
+        <button class="btn small" data-qr="${esc(joinLink(t.code))}" data-qrcode="${esc(t.code)}">QR code</button>
       </div>
     </div>
     <div class="chips">
@@ -420,6 +443,7 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
       ${Number(t.buy_in) > 0 ? `<span class="chip">Buy-in ${Number(t.buy_in).toLocaleString("fr-FR")} €</span>` : ""}
     </div>
     ${notice}
+    ${seatingCard(players, uid)}
     <div class="card">
       <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
       ${players.length ? `<ul class="players">${players.map((p) => `<li>
@@ -432,9 +456,42 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
     ${isAdmin ? `<div class="card">
       <h2>Organisateur</h2>
       <p class="sub">Vous avez les droits d’administration sur ce tournoi.</p>
+      ${t.status !== "finished" ? `<div class="draw"><label class="field"><span>Joueurs par table</span><input id="tbl-size" inputmode="numeric" value="${esc(tableSize)}"></label><button class="btn" data-draw="${t.id}" data-has="${players.some((p) => p.table_no != null) ? 1 : 0}">🎲 ${players.some((p) => p.table_no != null) ? "Refaire le tirage" : "Tirer au sort les places"}</button></div>` : ""}
       ${t.status === "registration" ? `<button class="btn primary big" data-start="${t.id}" ${players.length < 2 ? "disabled" : ""}>Démarrer le tournoi</button>
       ${players.length < 2 ? `<p class="hint">Il faut au moins 2 joueurs inscrits pour démarrer (actuellement ${players.length}).</p>` : ""}` : ""}
       ${entry && entry.secret ? `<button class="btn small" data-copy="${esc(entry.secret)}">Copier le secret administrateur</button>` : ""}
     </div>` : ""}
   </section>`;
+}
+
+/* ---------- plan de table (tirage au sort) ---------- */
+function seatingCard(players, uid) {
+  const seated = players.filter((p) => p.table_no != null)
+    .sort((a, b) => a.table_no - b.table_no || a.seat_no - b.seat_no);
+  if (!seated.length) return "";
+  const me = seated.find((p) => p.user_id === uid);
+  const tables = [...new Set(seated.map((p) => p.table_no))];
+  return `<div class="card seats"><h2>Placement aux tables</h2>
+    ${me ? `<div class="myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
+    ${tables.map((n) => `<div class="tbl"><h3>Table ${n}</h3><ul>${seated.filter((p) => p.table_no === n)
+      .map((p) => `<li class="${p.user_id === uid ? "me" : ""}"><span class="seat">${p.seat_no}</span>${esc(p.nickname)}</li>`).join("")}</ul></div>`).join("")}
+  </div>`;
+}
+
+/* ---------- QR code plein écran (touchez pour fermer) ---------- */
+async function showQr(link, code) {
+  let ov = document.getElementById("qr-ov");
+  if (!ov) {
+    ov = document.createElement("div");
+    ov.id = "qr-ov";
+    ov.className = "qr-ov";
+    ov.addEventListener("click", () => { ov.hidden = true; });
+    document.body.appendChild(ov);
+  }
+  ov.hidden = false;
+  ov.innerHTML = `<div class="qr-card"><div class="qr-box" id="qr-box"><div class="spinner"></div></div>
+    <div class="qr-code">${esc(code || "")}</div><p class="qr-hint">Scannez pour rejoindre · touchez pour fermer</p></div>`;
+  const svg = await qrSvg(link);
+  const box = ov.querySelector("#qr-box");
+  if (box) box.innerHTML = svg || `<p class="qr-err">QR code indisponible. Utilisez le code ou le lien.</p>`;
 }
