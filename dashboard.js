@@ -328,8 +328,11 @@ export function mountDashboard(root, ctx) {
     document.body.classList.add("no-scroll");
     stk.innerHTML = `<div class="sh-in">
       <div class="sh-top"><h2>Mon stack</h2><button class="sh-close" data-a="sclose">Fermer</button></div>
-      <div class="sh-card st-main">
-        <small class="st-cap">MES JETONS</small><div class="st-chips" id="st-chips">—</div>
+          <div class="sh-card st-main">
+        <div class="st-herowrap"><b id="st-bb" class="st-num st-hero">—</b><i>BB</i></div>
+        <div class="st-chips" id="st-chips">—</div>
+        <div class="st-next" id="st-next"></div>
+      </div>
         <div class="st-grid">
           <div class="st-box"><small>MAINTENANT</small><div><b id="st-bb" class="st-num">—</b> <i>BB</i></div><em id="st-info"></em></div>
           <div class="st-box next"><small>NIVEAU SUIVANT</small><div><b id="st-nbb" class="st-num">—</b> <i>BB</i></div><em id="st-ninfo"></em><span id="st-delta" class="st-delta"></span></div>
