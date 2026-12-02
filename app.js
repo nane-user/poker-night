@@ -2,7 +2,7 @@ import {
   CONFIG_OK, sb, rpc, ensureSession, friendly, watchTournament,
   saveEntry, getEntry, getLast, setLast, serverNow, parseTs,
 } from "./api.js";
-//import { openDealerWheel } from "./wheel.js";
+import { openDealerWheel } from "./wheel.js";
 import { mountDashboard, renderFinal } from "./dashboard.js";
 import { qrSvg } from "./qr.js";
 import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
@@ -436,7 +436,7 @@ async function viewLobby(code) {
       else dash.update(state);
       refreshAvatarPicker(state.players);
       maybePromptAvatar(state, ctx);
-      //maybeDealerWheel(state);
+      maybeDealerWheel(state);
     }, setConn);
     reloadCurrent = () => stop.reload && stop.reload();
     stopWatch = () => { stop(); if (dash) dash.destroy(); document.body.classList.remove("dash-mode"); };
@@ -539,7 +539,7 @@ function maybeDealerWheel({ tournament: t, players }) {
   if (!t.dealer_player_id || !t.started_at || t.status === "finished" || dealerShown.has(t.id)) return;
   dealerShown.add(t.id);
   if (serverNow() - parseTs(t.started_at) > 60000) return; // démarré depuis longtemps : pas de rejeu
- // openDealerWheel({ players, dealerId: t.dealer_player_id });
+ openDealerWheel({ players, dealerId: t.dealer_player_id });
 }
 
 function maybePromptAvatar(state, ctx) {
