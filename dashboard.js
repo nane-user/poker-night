@@ -299,27 +299,79 @@ export function mountDashboard(root, ctx) {
     return { now: playing ? cur : upcoming[0] || null, next: playing ? upcoming : upcoming.slice(1) };
   };
   // Met à jour les chiffres sur place (jamais de perte de saisie). `live` = valeur en cours de glissement.
-  function refreshStack(live) {
-    if (!stackOpen || !S) return;
-    if (!stk.querySelector("#st-chips")) return;
-    const chips = live !== undefined ? live : myChips;
-    const { now, next } = bbPlan();
-    const put = (id, txt, cls) => { const el = stk.querySelector(id); el.textContent = txt; if (cls !== undefined) el.className = cls; };
-    const nx = next[0];
-    const nowBB = chips !== null && now ? chips / now.big_blind : null;
-    const nxBB = chips !== null && nx ? chips / nx.big_blind : null;
-    put("#st-bb", nowBB === null ? "—" : fmtBB(nowBB), "st-num st-hero " + (nowBB === null ? "" : zone(nowBB)));
-    put("#st-chips", chips === null ? "—" : `${fmt(chips)} jetons`);
-    put("#st-next", nx ? `Niveau suivant : ${nxBB === null ? "—" : fmtBB(nxBB)} BB · ${fmt(nx.small_blind)} / ${fmt(nx.big_blind)}` : "Dernier niveau");
-    const rng = stk.querySelector("#st-range");
-    if (rng) {
-      const cap = chipCap(), step = NICE.find((n) => n >= cap / 300) || 5000;
-      rng.step = step;
-      rng.max = Math.ceil(cap / step) * step;
-      stk.querySelector("#st-max").textContent = fmt(cap);
-      if (live === undefined && !dragging) rng.value = chips === null ? 0 : chips;
+function refreshStack(live) {
+  if (!stackOpen || !S) return;
+  if (!stk.querySelector("#st-chips")) return;
+
+  const chips = live !== undefined ? live : myChips;
+  const { now, next } = bbPlan();
+  const nx = next[0];
+
+  const put = (id, txt, cls) => {
+    const el = stk.querySelector(id);
+    if (!el) return;
+    el.textContent = txt;
+    if (cls !== undefined) el.className = cls;
+  };
+
+  const nowBB = chips !== null && now
+    ? chips / Number(now.big_blind) : null;
+
+  const nxBB = chips !== null && nx
+    ? chips / Number(nx.big_blind) : null;
+
+  // Grand compteur principal
+  put("#st-bb",
+    nowBB === null ? "—" : fmtBB(nowBB),
+    "st-num st-hero " + (nowBB === null ? "" : zone(nowBB))
+  );
+
+  // Jetons actuels
+  put("#st-chips",
+    chips === null ? "—" : `${fmt(chips)} jetons`
+  );
+
+  // Niveau actuel
+  put("#st-now-bb",
+    nowBB === null ? "—" : fmtBB(nowBB),
+    "st-num " + (nowBB === null ? "" : zone(nowBB))
+  );
+
+  put("#st-info",
+    now ? `Blindes : ${fmt(now.small_blind)} / ${fmt(now.big_blind)}` : "Blindes indisponibles"
+  );
+
+  // Niveau suivant
+  put("#st-nbb",
+    nxBB === null ? "—" : fmtBB(nxBB),
+    "st-num " + (nxBB === null ? "" : zone(nxBB))
+  );
+
+  put("#st-ninfo",
+    nx ? `Blindes : ${fmt(nx.small_blind)} / ${fmt(nx.big_blind)}` : "Aucun niveau suivant"
+  );
+
+  put("#st-next",
+    nx ? `Niveau suivant : ${nxBB === null ? "—" : fmtBB(nxBB)} BB · ${fmt(nx.small_blind)} / ${fmt(nx.big_blind)}`
+      : "Dernier niveau"
+  );
+
+  const rng = stk.querySelector("#st-range");
+
+  if (rng) {
+    const cap = chipCap();
+    const step = NICE.find((n) => n >= cap / 300) || 5000;
+
+    rng.step = step;
+    rng.max = Math.ceil(cap / step) * step;
+
+    stk.querySelector("#st-max").textContent = fmt(cap);
+
+    if (live === undefined && !dragging) {
+      rng.value = chips === null ? 0 : chips;
     }
   }
+}
   async function openStack() {
     const me = S && S.players.find((p) => p.user_id === ctx.uid);
     if (!me) return;
