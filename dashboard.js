@@ -300,17 +300,18 @@ export function mountDashboard(root, ctx) {
   // Met à jour les chiffres sur place (jamais de perte de saisie). `live` = valeur en cours de glissement.
   function refreshStack(live) {
     if (!stackOpen || !S) return;
-    const big = stk.querySelector("#st-chips");
+const big = stk.querySelector("#st-mainline");
     if (!big) return;
     const chips = live !== undefined ? live : myChips;
     const { now, next } = bbPlan();
     const put = (id, txt, cls) => { const el = stk.querySelector(id); el.textContent = txt; if (cls !== undefined) el.className = cls; };
-    big.textContent = chips === null ? "—" : fmt(chips);
-    const nowBB = chips !== null && now ? chips / now.big_blind : null;
-    const nx = next[0];
-    const nxBB = chips !== null && nx ? chips / nx.big_blind : null;
-put("#st-bb", nowBB === null ? "—" : fmtBB(nowBB), "st-num");
-    put("#st-info", now ? `Blindes ${fmt(now.small_blind)} / ${fmt(now.big_blind)}` : "");
+const nowBB = chips !== null && now ? chips / now.big_blind : null;
+const nx = next[0];
+const nxBB = chips !== null && nx ? chips / nx.big_blind : null;
+
+big.textContent = chips === null
+  ? "— jetons / — BB"
+  : `${fmt(chips)} jetons / ${nowBB === null ? "—" : fmtBB(nowBB)} BB`;
 put("#st-nbb", nxBB === null ? "—" : fmtBB(nxBB), "st-num");
     put("#st-ninfo", nx ? `Niveau ${playNo(S.levels, nx.level)} · ${fmt(nx.small_blind)} / ${fmt(nx.big_blind)}` : "Dernier niveau");
     const d = nowBB !== null && nxBB !== null ? nxBB - nowBB : null;
