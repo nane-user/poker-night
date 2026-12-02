@@ -2,6 +2,7 @@ import { sb, rpc, friendly, syncClock, serverNow, parseTs } from "./api.js";
 import { keepAwake } from "./wake.js";
 import { openAvatarPicker } from "./avatar-picker.js";
 import { withAv } from "./avatars.js";
+import { themeButtons } from "./themes.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -254,6 +255,7 @@ export function mountDashboard(root, ctx) {
     }
     ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Classement</h2><button class="sh-close" data-a="close">Fermer</button></div>
       ${me ? `<button class="wide" data-a="avatar">🎭 ${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button>` : ""}
+      <div class="sh-card"><h3>Thème</h3>${themeButtons()}</div>
       ${me && me.status === "active" && me.table_no != null ? `<div class="sh-card gold myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
       ${hasPrize ? `<div class="sh-card gold"><h3>Prizepool · ${money(poolOf(t, players))}</h3>
         <p class="muted">${players.length} joueur(s) · ${players.reduce((a, p) => a + p.rebuys, 0)} recave(s) · buy-in ${money(t.buy_in)}</p>
