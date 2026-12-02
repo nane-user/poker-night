@@ -1,7 +1,7 @@
 import { sb, rpc, friendly, syncClock, serverNow, parseTs } from "./api.js";
 import { keepAwake } from "./wake.js";
 import { openAvatarPicker } from "./avatar-picker.js";
-import { withAv } from "./avatars.js";
+import { withAv, avEmoji } from "./avatars.js";
 import { themeButtons } from "./themes.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -22,6 +22,33 @@ function fmtTime(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+}
+
+// Durée écoulée depuis le démarrage du tournoi, au format h:mm
+function fmtElapsed(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  return `${Math.floor(m / 60)}:${pad(m % 60)}`;
+}
+
+/* Plan de table : une table ovale par table tirée au sort, les joueurs autour avec leur numéro de siège.
+   Le siège n°1 est en haut, les suivants dans le sens horaire. */
+export function seatTables(players, uid) {
+  const seated = players.filter((p) => p.table_no != null)
+    .sort((a, b) => a.table_no - b.table_no || a.seat_no - b.seat_no);
+  const tables = [...new Set(seated.map((p) => p.table_no))];
+  return tables.map((n) => {
+    const group = seated.filter((p) => p.table_no === n);
+    const count = group.length;
+    const spots = group.map((p, i) => {
+      const ang = (-90 + (360 / count) * i) * (Math.PI / 180);
+      const x = 50 + 38 * Math.cos(ang), y = 50 + 38 * Math.sin(ang);
+      return `<div class="sp${p.user_id === uid ? " me" : ""}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%">
+        <span class="sp-av">${esc(avEmoji(p) || [...p.nickname][0].toUpperCase())}<b class="sp-no" title="Siège ${p.seat_no}">${p.seat_no}</b></span>
+        <span class="sp-nm">${esc(p.nickname)}</span></div>`;
+    }).join("");
+    return `<div class="tbl"><div class="tbl-oval" role="group" aria-label="Table ${n}, ${count} joueur${count > 1 ? "s" : ""}">
+      <div class="tbl-felt"><span>TABLE ${n}</span><small>${count} joueur${count > 1 ? "s" : ""}</small></div>${spots}</div></div>`;
+  }).join("");
 }
 
 /* Les pauses sont des "niveaux" côté base : on numérote uniquement les niveaux de jeu */
@@ -131,6 +158,8 @@ export function mountDashboard(root, ctx) {
     if (ck) ck.textContent = new Date(serverNow()).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
     const br = dash.querySelector("#d-break");
     if (br) br.textContent = breakText(rem);
+    const du = dash.querySelector("#d-elapsed");
+    if (du) du.textContent = synced && t.started_at ? fmtElapsed(serverNow() - parseTs(t.started_at)) : "—";
     if (!synced && Date.now() - lastSyncTry > 3000) doSync();
     // Temps écoulé : n'importe quel téléphone peut demander le niveau suivant ; le serveur vérifie réellement l'heure.
     if (running && synced && rem <= 0 && Date.now() - lastTick > 2000) {
@@ -139,6 +168,29 @@ export function mountDashboard(root, ctx) {
     }
   }
   const releaseAwake = keepAwake(); // écran maintenu allumé pendant le tournoi
+
+  /* ----- plein écran + paysage (API Fullscreen ; non prise en charge par Safari sur iPhone) ----- */
+  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+  async function toggleFullscreen() {
+    const root = document.documentElement;
+    try {
+      if (!fsElement()) {
+        const req = root.requestFullscreen || root.webkitRequestFullscreen;
+        if (!req) throw new Error("unsupported");
+        await req.call(root);
+        if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape").catch(() => {});
+      } else {
+        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+        const ex = document.exitFullscreen || document.webkitExitFullscreen;
+        if (ex) await ex.call(document);
+      }
+    } catch {
+      toast("Plein écran indisponible sur ce navigateur. Sur iPhone : ajoutez l’app à l’écran d’accueil, puis tournez le téléphone.");
+    }
+  }
+  const onFs = () => { if (S) render(); };
+  document.addEventListener("fullscreenchange", onFs);
+  document.addEventListener("webkitfullscreenchange", onFs);
   const ticker = setInterval(tick, 250);
   const resync = setInterval(doSync, 60000);
 
@@ -160,11 +212,13 @@ export function mountDashboard(root, ctx) {
       : "";
 
     const shown = isBreak ? nextPlay : cur;
+    const hasAnte = !!(shown && Number(shown.ante) > 0);
+    const digits = shown ? Math.max(String(shown.small_blind).length, String(shown.big_blind).length, hasAnte ? String(shown.ante).length : 0) : 0;
     const blinds = shown ? `
-      <div class="d-blinds ${isBreak ? "dim" : ""}">
+      <div class="d-blinds ${isBreak ? "dim" : ""} ${hasAnte ? "" : "no-ante"} ${digits <= 3 ? "n3" : digits === 4 ? "n4" : "n5"}">
         <div><small>PETITE BLINDE</small><b>${fmt(shown.small_blind)}</b></div>
         <div><small>GROSSE BLINDE</small><b>${fmt(shown.big_blind)}</b></div>
-        <div><small>ANTE</small><b>${shown.ante ? fmt(shown.ante) : "—"}</b></div>
+        ${hasAnte ? `<div><small>ANTE</small><b>${fmt(shown.ante)}</b></div>` : ""}
       </div>` : "";
 
     let nextHTML;
@@ -175,6 +229,8 @@ export function mountDashboard(root, ctx) {
       nextHTML = `☕ Ensuite : pause de ${next.duration_min} min${after ? ` puis <b>${esc(blindsText(after))}</b>` : ""}`;
     } else nextHTML = `Prochain : <b>${esc(blindsText(next))}</b>`;
 
+    const isFs = !!fsElement();
+    const fsBtn = `<button class="d-rank" data-a="fs" aria-label="${isFs ? "Quitter le plein écran" : "Plein écran (paysage)"}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${isFs ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>' : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'}</svg></button>`;
     let bottom = "";
     if (ctx.isAdmin) {
       bottom = `<footer class="d-bottom admin">
@@ -193,7 +249,7 @@ export function mountDashboard(root, ctx) {
     dash.innerHTML = `
       <header class="d-top">
         <div class="d-name">${esc(t.name)}</div>
-        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">🪙</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">🏆</button><span class="d-status ${paused ? "paused" : "live"}">${paused ? "EN PAUSE" : "EN COURS"}</span><span id="d-clock" class="d-clock"></span></div>
+        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">🪙</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">🏆</button>${fsBtn}<span class="d-status ${paused ? "paused" : "live"}">${paused ? "EN PAUSE" : "EN COURS"}</span><span id="d-clock" class="d-clock"></span></div>
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
         <div class="d-timer" id="d-timer">--:--</div>
@@ -204,7 +260,7 @@ export function mountDashboard(root, ctx) {
       <div class="d-stats">
         <div><b>${active}</b><small>EN JEU</small></div>
         <div><b>${players.length - active}</b><small>ÉLIMINÉS</small></div>
-        <div><b>${players.length}</b><small>TOTAL</small></div>
+        <div><b class="d-dur" id="d-elapsed">—</b><small>DURÉE TOURNOI</small></div>
         <div><b>${rebuys}</b><small>RECAVES</small></div>
       </div>
       ${prizeHTML}
@@ -221,6 +277,7 @@ export function mountDashboard(root, ctx) {
     if (a === "next") { if (confirm("Passer au niveau suivant ?")) act(b, () => rpc("admin_next_level", { p_tid: ctx.tid })); return; }
     if (a === "manage") { sheetOpen = true; sheet.hidden = false; document.body.classList.add("no-scroll"); renderSheet(); return; }
     if (a === "rank") return openOverlay("rank");
+    if (a === "fs") return toggleFullscreen();
     if (a === "stack") return openStack();
     if (a === "elim") return openOverlay("pick");
     if (a === "rebuyme") {
@@ -257,6 +314,7 @@ export function mountDashboard(root, ctx) {
       ${me ? `<button class="wide" data-a="avatar">🎭 ${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button>` : ""}
       <div class="sh-card"><h3>Thème</h3>${themeButtons()}</div>
       ${me && me.status === "active" && me.table_no != null ? `<div class="sh-card gold myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
+      ${players.some((p) => p.status === "active" && p.table_no != null) ? `<div class="sh-card seats"><h3>Plan de table</h3>${seatTables(players.filter((p) => p.status === "active"), ctx.uid)}</div>` : ""}
       ${hasPrize ? `<div class="sh-card gold"><h3>Prizepool · ${money(poolOf(t, players))}</h3>
         <p class="muted">${players.length} joueur(s) · ${players.reduce((a, p) => a + p.rebuys, 0)} recave(s) · buy-in ${money(t.buy_in)}</p>
         ${gains.map((g, i) => `<div class="rk"><span class="n">${i + 1}</span><span class="p">${ordinal(i + 1)}</span><b class="g">${money(g)}</b></div>`).join("")}</div>` : ""}
@@ -561,6 +619,12 @@ async function openStack() {
     },
     destroy() {
       clearInterval(ticker); clearInterval(resync); clearTimeout(confirmTimer); releaseAwake();
+      document.removeEventListener("fullscreenchange", onFs);
+      document.removeEventListener("webkitfullscreenchange", onFs);
+      if (fsElement()) {
+        try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch { /* ignoré */ }
+        Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {});
+      }
       window.removeEventListener("online", onOnline);
       document.body.classList.remove("no-scroll");
       sheet.remove();
