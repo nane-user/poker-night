@@ -24,3 +24,10 @@ export function applyTheme(k, save = true) {
 
 export const themeButtons = () => `<div class="theme-row" role="group" aria-label="Thème visuel">${THEMES.map((t) =>
   `<button type="button" class="theme-btn${t.k === getTheme() ? " on" : ""}" data-theme-set="${t.k}">${t.e} ${t.n}</button>`).join("")}</div>`;
+
+/* Autonome : s'active dès que le module est chargé (ne dépend pas d'app.js). */
+applyTheme(getTheme(), false);
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-theme-set]");
+  if (b) applyTheme(b.dataset.themeSet);
+});
