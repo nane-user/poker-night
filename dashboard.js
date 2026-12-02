@@ -334,11 +334,15 @@ put("#st-nbb", nxBB === null ? "—" : fmtBB(nxBB), "st-num");
     stk.innerHTML = `<div class="sh-in">
       <div class="sh-top"><h2>Mon stack</h2><button class="sh-close" data-a="sclose">Fermer</button></div>
       <div class="sh-card st-main">
-        <small class="st-cap">MES JETONS</small><div class="st-chips" id="st-chips">—</div>
-        <div class="st-grid">
-          <div class="st-box"><small>MAINTENANT</small><div><b id="st-bb" class="st-num">—</b> <i>BB</i></div><em id="st-info"></em></div>
-          <div class="st-box next"><small>NIVEAU SUIVANT</small><div><b id="st-nbb" class="st-num">—</b> <i>BB</i></div><em id="st-ninfo"></em><span id="st-delta" class="st-delta"></span></div>
-        </div>
+      <div class="st-mainline" id="st-mainline">
+  — jetons / — BB
+</div>
+
+<div class="st-nextline">
+  <span>Niveau suivant :</span>
+  <b id="st-nbb">—</b> BB
+  <small id="st-ninfo"></small>
+</div>
         
       <div class="sh-card">
         <div class="st-slide"><input type="range" id="st-range" min="0" max="1000" step="1" value="0" aria-label="Ajuster mon stack">
