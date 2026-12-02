@@ -386,7 +386,7 @@ function refreshStack(live) {
         <div class="st-next" id="st-next"></div>
       </div>
         <div class="st-grid">
-          <div class="st-box"><small>MAINTENANT</small><div><b id="st-bb" class="st-num">—</b> <i>BB</i></div><em id="st-info"></em></div>
+          <div class="st-box"><small>MAINTENANT</small><div><b id="st-now-bb" class="st-num">—</b> <i>BB</i></div><em id="st-info"></em></div>
           <div class="st-box next"><small>NIVEAU SUIVANT</small><div><b id="st-nbb" class="st-num">—</b> <i>BB</i></div><em id="st-ninfo"></em><span id="st-delta" class="st-delta"></span></div>
         </div>
         <div class="st-proj" id="st-proj"></div>
