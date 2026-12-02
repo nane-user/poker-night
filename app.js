@@ -534,6 +534,13 @@ function avatarCard(players, uid) {
   return `<div class="card avcard"><span class="bigav">${a ? a.e : "🎭"}</span>
     <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
     <button class="btn small" data-avatar="1">🎭 ${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
+  const dealerShown = new Set();
+function maybeDealerWheel({ tournament: t, players }) {
+  if (!t.dealer_player_id || !t.started_at || t.status === "finished" || dealerShown.has(t.id)) return;
+  dealerShown.add(t.id);
+  if (serverNow() - parseTs(t.started_at) > 60000) return; // démarré depuis longtemps : pas de rejeu
+  openDealerWheel({ players, dealerId: t.dealer_player_id });
+
 }
 function maybePromptAvatar(state, ctx) {
   const me = state.players.find((p) => p.user_id === ctx.uid);
