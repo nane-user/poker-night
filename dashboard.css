@@ -139,8 +139,11 @@ body.no-scroll { overflow: hidden; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .st-main { text-align: center; }
 .st-main small { color: var(--muted); letter-spacing: .1em; font-size: .7rem; }
-.st-chips { font-size: clamp(2.6rem, 14vw, 4.5rem); font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
-.st-bb { font-size: 2rem; font-weight: 800; color: var(--gold); }
+.st-herowrap { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
+.st-herowrap i { font-style: normal; color: var(--muted); font-size: 1.2rem; }
+.st-num.st-hero { font-size: clamp(4.5rem, 26vw, 8rem); line-height: 1; }
+.st-chips { font-size: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.st-next { font-size: .75rem; color: var(--muted); opacity: .75; margin-top: 6px; }.st-bb { font-size: 2rem; font-weight: 800; color: var(--gold); }
 .st-lab { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: .85rem; }
 .st-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
 .sheet .st-btns button { min-height: 50px !important; font-weight: 700; }
