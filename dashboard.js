@@ -1,5 +1,7 @@
 import { sb, rpc, friendly, syncClock, serverNow, parseTs } from "./api.js";
 import { keepAwake } from "./wake.js";
+import { openWheel } from "./wheel.js";
+import { withAv } from "./avatars.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -251,19 +253,26 @@ export function mountDashboard(root, ctx) {
       return;
     }
     ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Classement</h2><button class="sh-close" data-a="close">Fermer</button></div>
+      ${me ? `<button class="wide" data-a="wheel">🎡 ${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button>` : ""}
       ${me && me.status === "active" && me.table_no != null ? `<div class="sh-card gold myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
       ${hasPrize ? `<div class="sh-card gold"><h3>Prizepool · ${money(poolOf(t, players))}</h3>
         <p class="muted">${players.length} joueur(s) · ${players.reduce((a, p) => a + p.rebuys, 0)} recave(s) · buy-in ${money(t.buy_in)}</p>
         ${gains.map((g, i) => `<div class="rk"><span class="n">${i + 1}</span><span class="p">${ordinal(i + 1)}</span><b class="g">${money(g)}</b></div>`).join("")}</div>` : ""}
       <div class="sh-card"><h3>En jeu (${st.active.length})</h3>
-        ${st.active.map((p) => `<div class="rk"><span class="p">${esc(p.nickname)}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}</span>${p.table_no != null ? `<small class="seatlbl">T${p.table_no} · S${p.seat_no}</small>` : ""}</div>`).join("")}</div>
+        ${st.active.map((p) => `<div class="rk"><span class="p">${esc(withAv(p))}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}</span>${p.table_no != null ? `<small class="seatlbl">T${p.table_no} · S${p.seat_no}</small>` : ""}</div>`).join("")}</div>
       <div class="sh-card"><h3>Éliminés</h3>
-        ${st.out.map(({ p, place }) => `<div class="rk"><span class="n">${place}</span><span class="p">${esc(p.nickname)}<small>${p.eliminated_by ? ` · par ${esc(nameOf(p.eliminated_by) || "?")}` : ""}</small></span>${hasPrize && place <= gains.length ? `<b class="g">${money(gains[place - 1])}</b>` : ""}</div>`).join("") || `<p class="muted">Aucune élimination pour le moment.</p>`}</div></div>`;
+        ${st.out.map(({ p, place }) => `<div class="rk"><span class="n">${place}</span><span class="p">${esc(withAv(p))}<small>${p.eliminated_by ? ` · par ${esc(nameOf(p.eliminated_by) || "?")}` : ""}</small></span>${hasPrize && place <= gains.length ? `<b class="g">${money(gains[place - 1])}</b>` : ""}</div>`).join("") || `<p class="muted">Aucune élimination pour le moment.</p>`}</div></div>`;
   }
   ov.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
     if (b.dataset.a === "close") return closeOverlay();
+    if (b.dataset.a === "wheel") {
+      closeOverlay();
+      const mine = S.players.find((p) => p.user_id === ctx.uid);
+      if (mine) openWheel({ tid: ctx.tid, players: S.players, me: mine });
+      return;
+    }
     if (b.dataset.a === "pick") {
       closeOverlay();
       act(b, () => rpc("eliminate_me", { p_tid: ctx.tid, p_by: b.dataset.id }), "Élimination enregistrée");
@@ -275,22 +284,49 @@ export function mountDashboard(root, ctx) {
   stk.className = "sheet";
   stk.hidden = true;
   document.body.appendChild(stk);
-  let myChips = null, stackOpen = false;
-  const curBB = () => {
+  let myChips = null, stackOpen = false, dragging = false;
+  const NICE = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000];
+  const fmtBB = (v) => v.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+  const zone = (v) => (v >= 20 ? "ok" : v >= 10 ? "mid" : "low");
+  // Total des jetons en jeu : borne haute réaliste de la barre à glisser
+  const chipCap = () => Number(S.tournament.starting_stack) * (S.players.length + S.players.reduce((a, p) => a + p.rebuys, 0));
+  // Blindes « maintenant » (pendant une pause : celles de la reprise) puis niveaux de jeu suivants
+  const bbPlan = () => {
     const { tournament: t, levels } = S;
     const cur = byLevel(levels, t.current_level);
-    const l = cur && cur.is_break ? levels.find((x) => x.level > t.current_level && !x.is_break) : cur;
-    return l ? l.big_blind : null;
+    const upcoming = levels.filter((l) => l.level > t.current_level && !l.is_break);
+    const playing = !!(cur && !cur.is_break);
+    return { now: playing ? cur : upcoming[0] || null, next: playing ? upcoming : upcoming.slice(1) };
   };
-  // Met à jour les chiffres sur place (aucune perte de saisie) : appelée à chaque changement de niveau
-  function refreshStack() {
+  // Met à jour les chiffres sur place (jamais de perte de saisie). `live` = valeur en cours de glissement.
+  function refreshStack(live) {
     if (!stackOpen || !S) return;
-    const chips = stk.querySelector("#st-chips");
-    if (!chips) return;
-    const bb = curBB();
-    chips.textContent = myChips === null ? "—" : fmt(myChips);
-    stk.querySelector("#st-bb").textContent = myChips === null || !bb ? "—" : (myChips / bb).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-    stk.querySelector("#st-info").textContent = bb ? `Grosse blinde actuelle : ${fmt(bb)}` : "";
+    const big = stk.querySelector("#st-chips");
+    if (!big) return;
+    const chips = live !== undefined ? live : myChips;
+    const { now, next } = bbPlan();
+    const put = (id, txt, cls) => { const el = stk.querySelector(id); el.textContent = txt; if (cls !== undefined) el.className = cls; };
+    big.textContent = chips === null ? "—" : fmt(chips);
+    const nowBB = chips !== null && now ? chips / now.big_blind : null;
+    const nx = next[0];
+    const nxBB = chips !== null && nx ? chips / nx.big_blind : null;
+    put("#st-bb", nowBB === null ? "—" : fmtBB(nowBB), "st-num " + (nowBB === null ? "" : zone(nowBB)));
+    put("#st-info", now ? `Blindes ${fmt(now.small_blind)} / ${fmt(now.big_blind)}` : "");
+    put("#st-nbb", nxBB === null ? "—" : fmtBB(nxBB), "st-num " + (nxBB === null ? "" : zone(nxBB)));
+    put("#st-ninfo", nx ? `Niveau ${playNo(S.levels, nx.level)} · ${fmt(nx.small_blind)} / ${fmt(nx.big_blind)}` : "Dernier niveau");
+    const d = nowBB !== null && nxBB !== null ? nxBB - nowBB : null;
+    put("#st-delta", d === null ? "" : `${d > 0 ? "+" : ""}${fmtBB(d)} BB`, "st-delta" + (d !== null && d < 0 ? " neg" : ""));
+    put("#st-proj", chips !== null && next.length > 1
+      ? "Ensuite : " + next.slice(1).map((l) => `N${playNo(S.levels, l.level)} → ${fmtBB(chips / l.big_blind)} BB`).join(" · ")
+      : "");
+    const rng = stk.querySelector("#st-range");
+    if (rng) {
+      const cap = chipCap(), step = NICE.find((n) => n >= cap / 300) || 5000;
+      rng.step = step;
+      rng.max = Math.ceil(cap / step) * step;
+      stk.querySelector("#st-max").textContent = fmt(cap);
+      if (live === undefined && !dragging) rng.value = chips === null ? 0 : chips;
+    }
   }
   async function openStack() {
     const me = S && S.players.find((p) => p.user_id === ctx.uid);
@@ -301,12 +337,18 @@ export function mountDashboard(root, ctx) {
     stk.innerHTML = `<div class="sh-in">
       <div class="sh-top"><h2>Mon stack</h2><button class="sh-close" data-a="sclose">Fermer</button></div>
       <div class="sh-card st-main">
-        <small>MES JETONS</small><div class="st-chips" id="st-chips">—</div>
-        <small>GROSSES BLINDES</small><div class="st-bb"><span id="st-bb">—</span> BB</div>
-        <p class="muted" id="st-info"></p>
+        <small class="st-cap">MES JETONS</small><div class="st-chips" id="st-chips">—</div>
+        <div class="st-grid">
+          <div class="st-box"><small>MAINTENANT</small><div><b id="st-bb" class="st-num">—</b> <i>BB</i></div><em id="st-info"></em></div>
+          <div class="st-box next"><small>NIVEAU SUIVANT</small><div><b id="st-nbb" class="st-num">—</b> <i>BB</i></div><em id="st-ninfo"></em><span id="st-delta" class="st-delta"></span></div>
+        </div>
+        <div class="st-proj" id="st-proj"></div>
+        <div class="st-legend"><span class="ok">● 20 BB et +</span><span class="mid">● 10 à 20</span><span class="low">● moins de 10</span></div>
       </div>
       <div class="sh-card">
-        <label class="st-lab">Montant<input id="st-amt" inputmode="numeric" placeholder="Ex. : 5000"></label>
+        <div class="st-slide"><input type="range" id="st-range" min="0" max="1000" step="1" value="0" aria-label="Ajuster mon stack">
+          <div class="st-scale"><span>0</span><span>Faites glisser pour ajuster</span><span id="st-max"></span></div></div>
+        <label class="st-lab">Ou saisissez un montant<input id="st-amt" inputmode="numeric" placeholder="Ex. : 500"></label>
         <div class="st-btns"><button data-a="sminus">− Retirer</button><button data-a="sset">Définir</button><button data-a="splus">+ Ajouter</button></div>
         <button class="wide" data-a="sinit">Utiliser le stack initial (${fmt(S.tournament.starting_stack)})</button>
         <p class="muted">Compteur personnel : vous seul le voyez. Il n’influence ni les éliminations, ni le classement, ni le nombre de joueurs restants.</p>
@@ -319,6 +361,18 @@ export function mountDashboard(root, ctx) {
     } catch (ex) { toast(friendly(ex)); }
     refreshStack();
   }
+  // Barre à glisser : affichage en direct pendant le glissement, enregistrement au relâchement
+  stk.addEventListener("input", (e) => {
+    if (e.target.id === "st-range") { dragging = true; refreshStack(Number(e.target.value)); }
+  });
+  stk.addEventListener("change", async (e) => {
+    if (e.target.id !== "st-range") return;
+    dragging = false;
+    try {
+      myChips = Number(await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: Number(e.target.value) }));
+    } catch (ex) { toast(friendly(ex)); }
+    refreshStack();
+  });
   stk.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
@@ -353,7 +407,7 @@ export function mountDashboard(root, ctx) {
     const pend = active.filter((p) => p.elimination_requested);
     const rebuyBtn = (p) => (canRebuyFor(t, p) ? `<button data-a="rebuy" data-id="${p.id}">Recave</button>` : "");
     const row = (p) => `<div class="pl ${p.status === "eliminated" ? "out" : ""}">
-      <div class="pl-name">${esc(p.nickname)}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}${p.status === "eliminated" ? ` <small class="r">éliminé</small>` : ""}</div>
+      <div class="pl-name">${esc(withAv(p))}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}${p.status === "eliminated" ? ` <small class="r">éliminé</small>` : ""}</div>
       <div class="pl-act">
         ${p.status === "active" ? `<button data-a="elim" data-id="${p.id}">Éliminer</button>` : `<button data-a="reinstate" data-id="${p.id}">Rétablir</button>`}
         ${rebuyBtn(p)}
@@ -511,7 +565,41 @@ export function mountDashboard(root, ctx) {
 /* =====================================================================
    ÉCRAN FINAL
    ===================================================================== */
-export function renderFinal(root, { tournament: t, players, levels }) {
+/* Trophées : calculés à partir des données enregistrées (journal des éliminations + classement final) */
+function computeTrophies(players, events, t) {
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  const hasPrize = Number(t.buy_in) > 0;
+  const paid = hasPrize ? (t.payout_percents || []).length : 3;
+  const out = [];
+  const add = (e, name, desc, ids) => {
+    const list = [...new Set(ids)].filter((id) => byId[id]);
+    if (list.length) out.push({ e, name, desc, ids: list });
+  };
+  add("🏆", "Vainqueur", "A remporté le tournoi", t.winner_player_id ? [t.winner_player_id] : []);
+  if (events.length) {
+    const kills = {};
+    events.forEach((ev) => { if (ev.killer_id) kills[ev.killer_id] = (kills[ev.killer_id] || 0) + 1; });
+    const maxK = Math.max(0, ...Object.values(kills));
+    if (maxK >= 2) add("🔪", "Terminator", `${maxK} éliminations`, Object.keys(kills).filter((id) => kills[id] === maxK));
+    const first = events[0];
+    if (first.killer_id) add("🩸", "Premier sang", "A fait la première élimination", [first.killer_id]);
+    add("⚡", "Éclair", "Première victime du tournoi", [first.victim_id]);
+    const avenged = [];
+    events.forEach((ev, i) => {
+      if (ev.killer_id && events.slice(0, i).some((e0) => e0.killer_id === ev.victim_id && e0.victim_id === ev.killer_id)) avenged.push(ev.killer_id);
+    });
+    add("😈", "Vengeance", "A éliminé celui qui l’avait éliminé", avenged);
+  }
+  if (players.some((p) => p.final_rank != null)) {
+    add("🧟", "Le Revenant", "Recavé, puis dans les places payées", players.filter((p) => p.rebuys > 0 && p.final_rank <= paid).map((p) => p.id));
+    const maxR = Math.max(0, ...players.map((p) => p.rebuys));
+    if (maxR >= 1) add("💸", "La Banque", `${maxR} recave${maxR > 1 ? "s" : ""}`, players.filter((p) => p.rebuys === maxR).map((p) => p.id));
+    if (hasPrize) add("🫧", "Roi de la bulle", "Éliminé juste avant les places payées", players.filter((p) => p.final_rank === paid + 1).map((p) => p.id));
+  }
+  return out;
+}
+
+export function renderFinal(root, { tournament: t, players, levels }, _ctx, events = []) {
   const saved = players.some((p) => p.final_rank != null); // anciens tournois : repli sur l'ordre des éliminations
   const winner = players.find((p) => p.id === t.winner_player_id);
   const sorted = saved
@@ -525,7 +613,8 @@ export function renderFinal(root, { tournament: t, players, levels }) {
   const placeOf = (p, i) => (saved && p.final_rank != null ? p.final_rank : i + 1);
   const lvlOf = (p) => (p.eliminated_level ? `niveau ${playNo(levels, p.eliminated_level) || 1}` : "");
   const hhmm = (s2) => new Date(parseTs(s2)).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-  const nameOf = (id) => (players.find((x) => x.id === id) || {}).nickname;
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  const nameOf = (id) => (byId[id] ? withAv(byId[id]) : "?");
   const rb = (p) => (p.rebuys ? `${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}` : "");
   const history = players.filter((p) => p.eliminated_at && p.id !== t.winner_player_id)
     .sort((a, b) => parseTs(a.eliminated_at) - parseTs(b.eliminated_at));
@@ -534,15 +623,18 @@ export function renderFinal(root, { tournament: t, players, levels }) {
     : [];
   const winGain = winner ? prizeOf(winner, 0) : 0;
   const when = t.finished_at ? new Date(parseTs(t.finished_at)).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "";
+  const trophies = computeTrophies(players, events || [], t);
+  const troOf = {};
+  trophies.forEach((tr) => tr.ids.forEach((id) => { troOf[id] = (troOf[id] || "") + tr.e; }));
 
   root.innerHTML = `<section class="final">
     <div class="f-confetti" aria-hidden="true">🎉 ✨ 🎊 ✨ 🎉</div>
     <div class="f-trophy">🏆</div>
     <div class="f-label">FÉLICITATIONS</div>
-    <div class="f-winner">${winner ? esc(winner.nickname) : "—"}</div>
+    <div class="f-winner">${winner ? esc(withAv(winner)) : "—"}</div>
     <div class="f-sub">Vainqueur de ${esc(t.name)}${winGain > 0 ? ` · <b class="g">${money(winGain)}</b>` : ""}</div>
     ${podium.length ? `<div class="f-card"><h3>Gains</h3><ol class="f-rank">
-      ${podium.map(({ place, p, pc, amount }) => `<li class="${place === 1 ? "first" : ""}"><span class="n">${place}</span><span class="p">${esc(p.nickname)}</span><span class="d">${pc} %</span><b class="g">${money(amount)}</b></li>`).join("")}
+      ${podium.map(({ place, p, pc, amount }) => `<li class="${place === 1 ? "first" : ""}"><span class="n">${place}</span><span class="p">${esc(withAv(p))}</span><span class="d">${pc} %</span><b class="g">${money(amount)}</b></li>`).join("")}
     </ol></div>` : ""}
     ${hasPrize ? `<div class="f-card"><h3>Récapitulatif du prizepool</h3>
       <div class="f-line"><span>Buy-in</span><b>${money(t.buy_in)}</b></div>
@@ -551,10 +643,13 @@ export function renderFinal(root, { tournament: t, players, levels }) {
       <div class="f-line tot"><span>Prizepool total</span><b class="g">${money(pool)}</b></div>
     </div>` : ""}
     <div class="f-card"><h3>Classement final</h3><ol class="f-rank">
-      ${sorted.map((p, i) => `<li class="${i === 0 ? "first" : ""}"><span class="n">${placeOf(p, i)}</span><span class="p">${esc(p.nickname)}</span><span class="d">${esc([i === 0 ? "" : lvlOf(p), rb(p)].filter(Boolean).join(" · "))}</span>${prizeOf(p, i) > 0 ? `<b class="g">${money(prizeOf(p, i))}</b>` : ""}</li>`).join("")}
+      ${sorted.map((p, i) => `<li class="${i === 0 ? "first" : ""}"><span class="n">${placeOf(p, i)}</span><span class="p">${esc(withAv(p))}<span class="tro">${troOf[p.id] || ""}</span></span><span class="d">${esc([i === 0 ? "" : lvlOf(p), rb(p)].filter(Boolean).join(" · "))}</span>${prizeOf(p, i) > 0 ? `<b class="g">${money(prizeOf(p, i))}</b>` : ""}</li>`).join("")}
     </ol></div>
+    ${trophies.length ? `<div class="f-card"><h3>Trophées</h3>
+      ${trophies.map((tr) => `<div class="tr"><span class="te">${tr.e}</span><div><b>${esc(tr.name)}</b><small>${esc(tr.desc)}</small></div><span class="tw">${tr.ids.map((id) => esc(nameOf(id))).join(", ")}</span></div>`).join("")}
+    </div>` : ""}
     <div class="f-card"><h3>Ordre des éliminations</h3><ol class="f-hist">
-      ${history.map((p) => `<li><span class="p">${esc(p.nickname)}${p.eliminated_by ? ` <small class="d">par ${esc(nameOf(p.eliminated_by) || "?")}</small>` : ""}</span><span class="d">${esc(lvlOf(p))} · ${hhmm(p.eliminated_at)}</span></li>`).join("") || `<li class="d">Aucune élimination enregistrée.</li>`}
+      ${history.map((p) => `<li><span class="p">${esc(withAv(p))}${p.eliminated_by ? ` <small class="d">par ${esc(nameOf(p.eliminated_by))}</small>` : ""}</span><span class="d">${esc(lvlOf(p))} · ${hhmm(p.eliminated_at)}</span></li>`).join("") || `<li class="d">Aucune élimination enregistrée.</li>`}
     </ol></div>
     ${when ? `<p class="f-sub">Classement enregistré le ${esc(when)}</p>` : ""}
     <a class="btn big" href="#/">Retour à l’accueil</a>
