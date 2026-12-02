@@ -21,17 +21,17 @@ body.no-scroll { overflow: hidden; }
 
 .d-center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(4px, 1.4dvh, 12px); min-height: 0; text-align: center; }
 .d-timer {
-  font-size: clamp(3.6rem, min(27vw, 18dvh), 10.5rem); font-weight: 800; line-height: 1; color: #fff;
+  font-size: clamp(4.2rem, min(31vw, 23dvh), 13rem); font-weight: 800; line-height: 1; color: #fff;
   font-variant-numeric: tabular-nums; letter-spacing: -.02em; text-shadow: 0 0 40px rgba(232,194,106,.28);
 }
 .d-timer.low { color: #ff7a7a; text-shadow: 0 0 40px rgba(255,90,90,.35); }
 .is-paused .d-timer { opacity: .55; }
 .d-level { color: var(--gold); font-weight: 800; letter-spacing: .25em; font-size: clamp(1rem, 3.4dvh, 1.5rem); }
-.d-blinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; max-width: 520px; }
-.d-blinds > div { background: rgba(255,255,255,.05); border: 1px solid rgba(232,194,106,.28); border-radius: 14px; padding: clamp(6px, 1.4dvh, 12px) 4px; display: flex; flex-direction: column; gap: 2px; }
+.d-blinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; max-width: 640px; }
+.d-blinds > div { display: flex; flex-direction: column; gap: 2px; }
 .d-blinds.dim { opacity: .6; }
-.d-blinds small { color: var(--muted); font-size: .62rem; letter-spacing: .08em; }
-.d-blinds b { color: #fff; font-size: clamp(1.4rem, 4.6dvh, 2.4rem); font-variant-numeric: tabular-nums; }
+.d-blinds small { color: var(--muted); font-size: .68rem; letter-spacing: .08em; white-space: nowrap; }
+.d-blinds b { color: #fff; font-size: clamp(2rem, min(9vw, 7dvh), 3.8rem); line-height: 1.1; font-variant-numeric: tabular-nums; }
 .d-next { color: var(--muted); font-size: clamp(.85rem, 2.2dvh, 1rem); }
 .d-next b { color: #fff; font-weight: 700; }
 
@@ -64,7 +64,7 @@ body.no-scroll { overflow: hidden; }
 @media (min-width: 700px) {
   .dash { padding: 18px 24px; gap: 16px; }
   .d-name { font-size: 1.15rem; }
-  .d-blinds b { font-size: clamp(1.8rem, 5dvh, 3rem); }
+  .d-blinds b { font-size: clamp(2.4rem, 8dvh, 4.2rem); }
 }
 
 /* ---------- panneau administrateur ---------- */
@@ -160,12 +160,12 @@ body.no-scroll { overflow: hidden; }
   .d-stats:has(+ .d-prize) { grid-column: 1; }
   .d-prize { grid-column: 2; align-self: stretch; padding: 4px 8px; font-size: .72rem; }
   .d-prize .pp { font-size: .88rem; }
-  .d-center { display: grid; grid-template-columns: 1.1fr 1fr; grid-template-areas: "timer blinds" "level next"; align-content: center; align-items: center; column-gap: 18px; row-gap: 2px; }
-  .d-timer { grid-area: timer; font-size: clamp(3rem, 36dvh, 8.5rem); }
+  .d-center { display: grid; grid-template-columns: 1.3fr 1fr; grid-template-areas: "timer blinds" "level next"; align-content: center; align-items: center; column-gap: 18px; row-gap: 2px; }
+  .d-timer { grid-area: timer; font-size: clamp(3.5rem, min(42dvh, 19vw), 11rem); }
   .d-level { grid-area: level; font-size: .9rem; letter-spacing: .2em; }
   .d-blinds { grid-area: blinds; max-width: none; }
-  .d-blinds > div { padding: 4px 2px; }
-  .d-blinds b { font-size: clamp(1.2rem, 8dvh, 1.9rem); }
+  .d-blinds small { font-size: .58rem; letter-spacing: .03em; }
+  .d-blinds b { font-size: clamp(1.5rem, min(11dvh, 4.4vw), 3rem); }
   .d-next { grid-area: next; font-size: .78rem; }
   .d-stats > div { padding: 3px 2px; flex-direction: row; gap: 6px; justify-content: center; align-items: baseline; }
   .d-stats b { font-size: 1.1rem; }
