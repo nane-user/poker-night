@@ -301,24 +301,16 @@ export function mountDashboard(root, ctx) {
   // Met à jour les chiffres sur place (jamais de perte de saisie). `live` = valeur en cours de glissement.
   function refreshStack(live) {
     if (!stackOpen || !S) return;
-    const big = stk.querySelector("#st-chips");
-    if (!big) return;
+    if (!stk.querySelector("#st-chips")) return;
     const chips = live !== undefined ? live : myChips;
     const { now, next } = bbPlan();
     const put = (id, txt, cls) => { const el = stk.querySelector(id); el.textContent = txt; if (cls !== undefined) el.className = cls; };
-    big.textContent = chips === null ? "—" : fmt(chips);
-    const nowBB = chips !== null && now ? chips / now.big_blind : null;
     const nx = next[0];
+    const nowBB = chips !== null && now ? chips / now.big_blind : null;
     const nxBB = chips !== null && nx ? chips / nx.big_blind : null;
-    put("#st-bb", nowBB === null ? "—" : fmtBB(nowBB), "st-num " + (nowBB === null ? "" : zone(nowBB)));
-    put("#st-info", now ? `Blindes ${fmt(now.small_blind)} / ${fmt(now.big_blind)}` : "");
-    put("#st-nbb", nxBB === null ? "—" : fmtBB(nxBB), "st-num " + (nxBB === null ? "" : zone(nxBB)));
-    put("#st-ninfo", nx ? `Niveau ${playNo(S.levels, nx.level)} · ${fmt(nx.small_blind)} / ${fmt(nx.big_blind)}` : "Dernier niveau");
-    const d = nowBB !== null && nxBB !== null ? nxBB - nowBB : null;
-    put("#st-delta", d === null ? "" : `${d > 0 ? "+" : ""}${fmtBB(d)} BB`, "st-delta" + (d !== null && d < 0 ? " neg" : ""));
-    put("#st-proj", chips !== null && next.length > 1
-      ? "Ensuite : " + next.slice(1).map((l) => `N${playNo(S.levels, l.level)} → ${fmtBB(chips / l.big_blind)} BB`).join(" · ")
-      : "");
+    put("#st-bb", nowBB === null ? "—" : fmtBB(nowBB), "st-num st-hero " + (nowBB === null ? "" : zone(nowBB)));
+    put("#st-chips", chips === null ? "—" : `${fmt(chips)} jetons`);
+    put("#st-next", nx ? `Niveau suivant : ${nxBB === null ? "—" : fmtBB(nxBB)} BB · ${fmt(nx.small_blind)} / ${fmt(nx.big_blind)}` : "Dernier niveau");
     const rng = stk.querySelector("#st-range");
     if (rng) {
       const cap = chipCap(), step = NICE.find((n) => n >= cap / 300) || 5000;
