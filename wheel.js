@@ -69,6 +69,8 @@ export function openWheel({ tid, players, me, onDone }) {
       if (onDone) onDone(key);
     }, 4400);
   });
+
+  }
   /* Roue du dealer : le SERVEUR tire (admin_start), la roue ne fait que l'animer, identique chez tous les joueurs. */
 export function openDealerWheel({ players, dealerId }) {
   const list = players.filter((p) => p.id);
