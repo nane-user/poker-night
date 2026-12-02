@@ -54,6 +54,20 @@ document.addEventListener("click", async (e) => {
     if (mine) openAvatarPicker({ tid: curState.tournament.id, players: curState.players, me: mine });
     return;
   }
+  const aj = e.target.closest("[data-adminjoin]");
+  if (aj && curCtx) {
+    const nick = (prompt("Votre pseudo de joueur (2 à 20 caractères) :") || "").trim();
+    if (!nick) return;
+    if (nick.length < 2 || nick.length > 20) { toast("Le pseudo doit contenir de 2 à 20 caractères."); return; }
+    aj.disabled = true;
+    try {
+      await rpc("join_tournament", { p_code: curCtx.code, p_nickname: nick });
+      toast("Vous participez au tournoi !");
+      if (reloadCurrent) reloadCurrent();
+    } catch (ex) { toast(friendly(ex)); }
+    aj.disabled = false;
+    return;
+  }
   const qr = e.target.closest("[data-qr]");
   if (qr) { showQr(qr.dataset.qr, qr.dataset.qrcode); return; }
   const dr = e.target.closest("[data-draw]");
@@ -495,6 +509,9 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
     ${isAdmin ? `<div class="card">
       <h2>Organisateur</h2>
       <p class="sub">Vous avez les droits d’administration sur ce tournoi.</p>
+      ${t.status !== "finished" ? (players.some((p) => p.user_id === uid)
+        ? `<p class="hint">🎮 Vous participez aussi en tant que joueur.</p>`
+        : `<button class="btn" data-adminjoin="1">🎮 Participer au tournoi</button>`) : ""}
       ${t.status !== "finished" ? `<div class="draw"><label class="field"><span>Joueurs par table</span><input id="tbl-size" inputmode="numeric" value="${esc(tableSize)}"></label><button class="btn" data-draw="${t.id}" data-has="${players.some((p) => p.table_no != null) ? 1 : 0}">🎲 ${players.some((p) => p.table_no != null) ? "Refaire le tirage" : "Tirer au sort les places"}</button></div>` : ""}
       ${t.status === "registration" ? `<button class="btn primary big" data-start="${t.id}" ${players.length < 2 ? "disabled" : ""}>Démarrer le tournoi</button>
       ${players.length < 2 ? `<p class="hint">Il faut au moins 2 joueurs inscrits pour démarrer (actuellement ${players.length}).</p>` : ""}` : ""}
