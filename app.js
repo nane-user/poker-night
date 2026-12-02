@@ -436,6 +436,7 @@ async function viewLobby(code) {
       else dash.update(state);
       refreshAvatarPicker(state.players);
       maybePromptAvatar(state, ctx);
+      maybeDealerWheel(state);
     }, setConn);
     reloadCurrent = () => stop.reload && stop.reload();
     stopWatch = () => { stop(); if (dash) dash.destroy(); document.body.classList.remove("dash-mode"); };
