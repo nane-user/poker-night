@@ -319,10 +319,12 @@ put("#st-nbb", nxBB === null ? "—" : fmtBB(nxBB), "st-num");
    
     const rng = stk.querySelector("#st-range");
     if (rng) {
-      const cap = chipCap(), step = NICE.find((n) => n >= cap / 300) || 5000;
-      rng.step = step;
-      rng.max = Math.ceil(cap / step) * step;
-      stk.querySelector("#st-max").textContent = fmt(cap);
+      const cap = 10000;
+const step = 10;
+
+rng.step = step;
+rng.max = cap;
+stk.querySelector("#st-max").textContent = fmt(cap);
       if (live === undefined && !dragging) rng.value = chips === null ? 0 : chips;
     }
   }
