@@ -1,7 +1,7 @@
 import { sb, rpc, friendly, syncClock, serverNow, parseTs } from "./api.js";
 import { keepAwake } from "./wake.js";
 import { openAvatarPicker } from "./avatar-picker.js";
-import { withAv, avEmoji } from "./avatars.js";
+import { withAv, avEmoji, avatarOf } from "./avatars.js";
 import { themeButtons } from "./themes.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -169,28 +169,6 @@ export function mountDashboard(root, ctx) {
   }
   const releaseAwake = keepAwake(); // écran maintenu allumé pendant le tournoi
 
-  /* ----- plein écran + paysage (API Fullscreen ; non prise en charge par Safari sur iPhone) ----- */
-  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
-  async function toggleFullscreen() {
-    const root = document.documentElement;
-    try {
-      if (!fsElement()) {
-        const req = root.requestFullscreen || root.webkitRequestFullscreen;
-        if (!req) throw new Error("unsupported");
-        await req.call(root);
-        if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape").catch(() => {});
-      } else {
-        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
-        const ex = document.exitFullscreen || document.webkitExitFullscreen;
-        if (ex) await ex.call(document);
-      }
-    } catch {
-      toast("Plein écran indisponible sur ce navigateur. Sur iPhone : ajoutez l’app à l’écran d’accueil, puis tournez le téléphone.");
-    }
-  }
-  const onFs = () => { if (S) render(); };
-  document.addEventListener("fullscreenchange", onFs);
-  document.addEventListener("webkitfullscreenchange", onFs);
   const ticker = setInterval(tick, 250);
   const resync = setInterval(doSync, 60000);
 
@@ -229,27 +207,27 @@ export function mountDashboard(root, ctx) {
       nextHTML = `☕ Ensuite : pause de ${next.duration_min} min${after ? ` puis <b>${esc(blindsText(after))}</b>` : ""}`;
     } else nextHTML = `Prochain : <b>${esc(blindsText(next))}</b>`;
 
-    const isFs = !!fsElement();
-    const fsBtn = `<button class="d-rank" data-a="fs" aria-label="${isFs ? "Quitter le plein écran" : "Plein écran (paysage)"}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${isFs ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>' : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'}</svg></button>`;
-    let bottom = "";
-    if (ctx.isAdmin) {
-      bottom = `<footer class="d-bottom admin">
+    // Barre joueur (si l'utilisateur participe : un joueur normal, ou l'admin qui joue aussi)
+    let playerBar = "";
+    if (me) {
+      if (me.status === "eliminated") {
+        const mine = standings(players).out.find((o) => o.p.id === me.id);
+        playerBar = `<footer class="d-bottom spec"><div class="d-out">👁 Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}${t.rebuys_allowed && !canRebuyFor(t, me) ? " · recaves terminées" : ""}</div>${canRebuyFor(t, me) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
+      } else
+        playerBar = `<footer class="d-bottom"><button class="d-elim" data-a="elim">JE SUIS ÉLIMINÉ</button></footer>`;
+    }
+    // Barre administrateur (en plus de la barre joueur si l'admin participe)
+    const adminBar = ctx.isAdmin ? `<footer class="d-bottom admin">
         <button class="d-btn" data-a="toggle">${paused ? "▶ Reprendre" : "⏸ Pause"}</button>
         <button class="d-btn" data-a="next">⏭ Niveau suivant</button>
         <button class="d-btn gold" data-a="manage">⚙ Gérer${pending ? ` <i>${pending}</i>` : ""}</button>
-      </footer>`;
-    } else if (me) {
-      if (me.status === "eliminated") {
-        const mine = standings(players).out.find((o) => o.p.id === me.id);
-        bottom = `<footer class="d-bottom spec"><div class="d-out">👁 Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}${t.rebuys_allowed && !canRebuyFor(t, me) ? " · recaves terminées" : ""}</div>${canRebuyFor(t, me) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
-      } else
-        bottom = `<footer class="d-bottom"><button class="d-elim" data-a="elim">JE SUIS ÉLIMINÉ</button></footer>`;
-    }
+      </footer>` : "";
+    const bottom = adminBar + playerBar;
 
     dash.innerHTML = `
       <header class="d-top">
         <div class="d-name">${esc(t.name)}</div>
-        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">🪙</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">🏆</button>${fsBtn}<span class="d-status ${paused ? "paused" : "live"}">${paused ? "EN PAUSE" : "EN COURS"}</span><span id="d-clock" class="d-clock"></span></div>
+        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">🪙</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">🏆</button><button class="d-rank" data-a="settings" aria-label="Paramètres">🎨</button><span class="d-status ${paused ? "paused" : "live"}">${paused ? "EN PAUSE" : "EN COURS"}</span><span id="d-clock" class="d-clock"></span></div>
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
         <div class="d-timer" id="d-timer">--:--</div>
@@ -277,7 +255,7 @@ export function mountDashboard(root, ctx) {
     if (a === "next") { if (confirm("Passer au niveau suivant ?")) act(b, () => rpc("admin_next_level", { p_tid: ctx.tid })); return; }
     if (a === "manage") { sheetOpen = true; sheet.hidden = false; document.body.classList.add("no-scroll"); renderSheet(); return; }
     if (a === "rank") return openOverlay("rank");
-    if (a === "fs") return toggleFullscreen();
+    if (a === "settings") return openOverlay("settings");
     if (a === "stack") return openStack();
     if (a === "elim") return openOverlay("pick");
     if (a === "rebuyme") {
@@ -310,18 +288,28 @@ export function mountDashboard(root, ctx) {
         ${others.map((p) => `<button class="pick" data-a="pick" data-id="${p.id}">${esc(p.nickname)}</button>`).join("") || `<p class="muted">Aucun autre joueur en jeu.</p>`}</div>`;
       return;
     }
-    ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Classement</h2><button class="sh-close" data-a="close">Fermer</button></div>
-      ${me ? `<button class="wide" data-a="avatar">🎭 ${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button>` : ""}
-      <div class="sh-card"><h3>Thème</h3>${themeButtons()}</div>
-      ${me && me.status === "active" && me.table_no != null ? `<div class="sh-card gold myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
-      ${players.some((p) => p.status === "active" && p.table_no != null) ? `<div class="sh-card seats"><h3>Plan de table</h3>${seatTables(players.filter((p) => p.status === "active"), ctx.uid)}</div>` : ""}
-      ${hasPrize ? `<div class="sh-card gold"><h3>Prizepool · ${money(poolOf(t, players))}</h3>
-        <p class="muted">${players.length} joueur(s) · ${players.reduce((a, p) => a + p.rebuys, 0)} recave(s) · buy-in ${money(t.buy_in)}</p>
-        ${gains.map((g, i) => `<div class="rk"><span class="n">${i + 1}</span><span class="p">${ordinal(i + 1)}</span><b class="g">${money(g)}</b></div>`).join("")}</div>` : ""}
-      <div class="sh-card"><h3>En jeu (${st.active.length})</h3>
+    if (ovMode === "settings") {
+      const av = me ? avatarOf(me) : null;
+      ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Paramètres</h2><button class="sh-close" data-a="close">Fermer</button></div>
+        ${me ? `<div class="sh-card"><h3>Avatar</h3><p class="muted">${av ? `Actuel : ${av.e} ${esc(av.n)}` : "Aucun avatar choisi pour le moment."}</p>
+          <button class="wide" data-a="avatar">🎭 ${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>` : ""}
+        <div class="sh-card"><h3>Thème</h3>${themeButtons()}<p class="muted">Le thème est propre à votre appareil.</p></div></div>`;
+      return;
+    }
+    const playersCard = `<div class="sh-card"><h3>En jeu (${st.active.length})</h3>
         ${st.active.map((p) => `<div class="rk"><span class="p">${esc(withAv(p))}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}</span>${p.table_no != null ? `<small class="seatlbl">T${p.table_no} · S${p.seat_no}</small>` : ""}</div>`).join("")}</div>
       <div class="sh-card"><h3>Éliminés</h3>
-        ${st.out.map(({ p, place }) => `<div class="rk"><span class="n">${place}</span><span class="p">${esc(withAv(p))}<small>${p.eliminated_by ? ` · par ${esc(nameOf(p.eliminated_by) || "?")}` : ""}</small></span>${hasPrize && place <= gains.length ? `<b class="g">${money(gains[place - 1])}</b>` : ""}</div>`).join("") || `<p class="muted">Aucune élimination pour le moment.</p>`}</div></div>`;
+        ${st.out.map(({ p, place }) => `<div class="rk"><span class="n">${place}</span><span class="p">${esc(withAv(p))}<small>${p.eliminated_by ? ` · par ${esc(nameOf(p.eliminated_by) || "?")}` : ""}</small></span>${hasPrize && place <= gains.length ? `<b class="g">${money(gains[place - 1])}</b>` : ""}</div>`).join("") || `<p class="muted">Aucune élimination pour le moment.</p>`}</div>`;
+    const prizeCardHTML = hasPrize ? `<div class="sh-card gold"><h3>Prizepool · ${money(poolOf(t, players))}</h3>
+        <p class="muted">${players.length} joueur(s) · ${players.reduce((a, p) => a + p.rebuys, 0)} recave(s) · buy-in ${money(t.buy_in)}</p>
+        ${gains.map((g, i) => `<div class="rk"><span class="n">${i + 1}</span><span class="p">${ordinal(i + 1)}</span><b class="g">${money(g)}</b></div>`).join("")}</div>` : "";
+    const mySeatHTML = me && me.status === "active" && me.table_no != null ? `<div class="sh-card gold myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : "";
+    const planHTML = players.some((p) => p.status === "active" && p.table_no != null)
+      ? `<div class="sh-card seats"><h3>Plan de table</h3>${seatTables(players.filter((p) => p.status === "active"), ctx.uid)}</div>` : "";
+    // Ordre : joueurs en jeu / éliminés, puis prizepool, puis plan de table
+    ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Classement</h2><button class="sh-close" data-a="close">Fermer</button></div>
+      ${playersCard}${prizeCardHTML}${mySeatHTML}${planHTML}</div>`;
+    return;
   }
   ov.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]");
@@ -474,7 +462,7 @@ async function openStack() {
     const pend = active.filter((p) => p.elimination_requested);
     const rebuyBtn = (p) => (canRebuyFor(t, p) ? `<button data-a="rebuy" data-id="${p.id}">Recave</button>` : "");
     const row = (p) => `<div class="pl ${p.status === "eliminated" ? "out" : ""}">
-      <div class="pl-name">${esc(withAv(p))}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}${p.status === "eliminated" ? ` <small class="r">éliminé</small>` : ""}</div>
+      <div class="pl-name">${esc(withAv(p))}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}${p.user_id === ctx.uid ? ` <small>· vous</small>` : ""}${p.status === "eliminated" ? ` <small class="r">éliminé</small>` : ""}</div>
       <div class="pl-act">
         ${p.status === "active" ? `<button data-a="elim" data-id="${p.id}">Éliminer</button>` : `<button data-a="reinstate" data-id="${p.id}">Rétablir</button>`}
         ${rebuyBtn(p)}
@@ -500,6 +488,7 @@ async function openStack() {
       <div class="sh-card"><h3>Joueurs (${active.length} en jeu / ${players.length})</h3>
         ${players.map(row).join("") || `<p class="muted">Aucun joueur.</p>`}
         <div class="add"><input id="newp" maxlength="20" placeholder="Ajouter un joueur (pseudo)"><button data-a="addp">Ajouter</button></div>
+        ${players.some((p) => p.user_id === ctx.uid) ? "" : `<button class="wide" data-a="joinme">🎮 Participer au tournoi (en gardant l’administration)</button>`}
       </div>
       <div class="sh-card"><h3>Placement aux tables</h3>
         <div class="add"><input id="tbl-size2" inputmode="numeric" value="9" aria-label="Joueurs par table"><button data-a="draw">🎲 Tirer au sort</button></div>
@@ -567,6 +556,12 @@ async function openStack() {
       if (confirm(`Retirer ${pl ? pl.nickname : "ce joueur"} du tournoi ?`)) act(b, () => rpc("admin_remove_player", { p_player_id: id }));
       return;
     }
+    if (a === "joinme") {
+      const nick = (prompt("Votre pseudo de joueur (2 à 20 caractères) :") || "").trim();
+      if (!nick) return;
+      if (nick.length < 2 || nick.length > 20) return toast("Le pseudo doit contenir de 2 à 20 caractères.");
+      return act(b, () => rpc("join_tournament", { p_code: ctx.code, p_nickname: nick }), "Vous participez au tournoi !");
+    }
     if (a === "addp") {
       const inp = sheet.querySelector("#newp"), v = inp.value.trim();
       if (v.length < 2) return toast("Pseudo trop court (2 caractères minimum).");
@@ -619,12 +614,6 @@ async function openStack() {
     },
     destroy() {
       clearInterval(ticker); clearInterval(resync); clearTimeout(confirmTimer); releaseAwake();
-      document.removeEventListener("fullscreenchange", onFs);
-      document.removeEventListener("webkitfullscreenchange", onFs);
-      if (fsElement()) {
-        try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch { /* ignoré */ }
-        Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {});
-      }
       window.removeEventListener("online", onOnline);
       document.body.classList.remove("no-scroll");
       sheet.remove();
