@@ -4,6 +4,8 @@ import {
 } from "./api.js";
 import { mountDashboard, renderFinal } from "./dashboard.js";
 import { qrSvg } from "./qr.js";
+import { openWheel } from "./wheel.js";
+import { avatarOf, avEmoji } from "./avatars.js";
 
 const app = document.getElementById("app");
 const $ = (s) => app.querySelector(s);
@@ -14,6 +16,8 @@ const fmt = (n) => Number(n).toLocaleString("fr-FR");
 let stopWatch = null;
 let reloadCurrent = null;
 let tableSize = 9;
+let curState = null, curCtx = null;
+const wheelPrompted = new Set();
 let routeId = 0;
 
 /* ---------- utilitaires UI ---------- */
@@ -42,6 +46,12 @@ document.addEventListener("input", (e) => { if (e.target.id === "tbl-size") tabl
 document.addEventListener("click", async (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) { await copy(c.dataset.copy); toast("Copié !"); return; }
+  const wh = e.target.closest("[data-wheel]");
+  if (wh && curState) {
+    const mine = curState.players.find((p) => p.user_id === curCtx.uid);
+    if (mine) openWheel({ tid: curState.tournament.id, players: curState.players, me: mine });
+    return;
+  }
   const qr = e.target.closest("[data-qr]");
   if (qr) { showQr(qr.dataset.qr, qr.dataset.qrcode); return; }
   const dr = e.target.closest("[data-draw]");
@@ -393,9 +403,20 @@ async function viewLobby(code) {
     if (token !== routeId) return;
     setLast(code);
     const ctx = { uid: session.user.id, isAdmin, code };
-    let dash = null, mode = null;
+    let dash = null, mode = null, finalEvents = null, lastState = null;
+    // Journal des éliminations (pour les trophées) : chargé une seule fois à la fin du tournoi
+    const loadFinalEvents = async () => {
+      finalEvents = [];
+      try {
+        const { data, error } = await sb.from("elimination_events").select("*").eq("tournament_id", t.id).order("id");
+        if (error) throw error;
+        finalEvents = data || [];
+        if (token === routeId && mode === "final" && lastState) renderFinal(app, lastState, ctx, finalEvents);
+      } catch { /* trophées indisponibles : le reste de l’écran fonctionne */ }
+    };
     const stop = watchTournament(t.id, (state) => {
       if (token !== routeId) return;
+      curState = state; curCtx = ctx;
       const st = state.tournament.status;
       const m = st === "registration" ? "lobby" : st === "finished" ? "final" : "dash";
       if (m !== mode) {
@@ -406,8 +427,13 @@ async function viewLobby(code) {
         if (m === "dash") dash = mountDashboard(app, { ...ctx, tid: t.id, refresh: () => stop.reload && stop.reload() });
       }
       if (m === "lobby") renderLobby(state, ctx);
-      else if (m === "final") renderFinal(app, state, ctx);
+      else if (m === "final") {
+        lastState = state;
+        renderFinal(app, state, ctx, finalEvents || []);
+        if (finalEvents === null) loadFinalEvents();
+      }
       else dash.update(state);
+      maybePromptWheel(state, ctx);
     }, setConn);
     reloadCurrent = () => stop.reload && stop.reload();
     stopWatch = () => { stop(); if (dash) dash.destroy(); document.body.classList.remove("dash-mode"); };
@@ -443,11 +469,12 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
       ${Number(t.buy_in) > 0 ? `<span class="chip">Buy-in ${Number(t.buy_in).toLocaleString("fr-FR")} €</span>` : ""}
     </div>
     ${notice}
+    ${avatarCard(players, uid)}
     ${seatingCard(players, uid)}
     <div class="card">
       <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
       ${players.length ? `<ul class="players">${players.map((p) => `<li>
-          <span class="avatar">${esc([...p.nickname][0].toUpperCase())}</span>
+          <span class="avatar">${esc(avEmoji(p) || [...p.nickname][0].toUpperCase())}</span>
           <span class="pname">${esc(p.nickname)}</span>
           ${p.user_id === uid ? `<span class="badge">Vous</span>` : ""}
           ${p.status === "eliminated" ? `<span class="badge out">Éliminé</span>` : ""}
@@ -474,7 +501,7 @@ function seatingCard(players, uid) {
   return `<div class="card seats"><h2>Placement aux tables</h2>
     ${me ? `<div class="myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
     ${tables.map((n) => `<div class="tbl"><h3>Table ${n}</h3><ul>${seated.filter((p) => p.table_no === n)
-      .map((p) => `<li class="${p.user_id === uid ? "me" : ""}"><span class="seat">${p.seat_no}</span>${esc(p.nickname)}</li>`).join("")}</ul></div>`).join("")}
+      .map((p) => `<li class="${p.user_id === uid ? "me" : ""}"><span class="seat">${p.seat_no}</span>${esc((avEmoji(p) ? avEmoji(p) + " " : "") + p.nickname)}</li>`).join("")}</ul></div>`).join("")}
   </div>`;
 }
 
@@ -494,4 +521,20 @@ async function showQr(link, code) {
   const svg = await qrSvg(link);
   const box = ov.querySelector("#qr-box");
   if (box) box.innerHTML = svg || `<p class="qr-err">QR code indisponible. Utilisez le code ou le lien.</p>`;
+}
+
+/* ---------- avatar : carte du salon + invitation unique à tourner la roue ---------- */
+function avatarCard(players, uid) {
+  const me = players.find((p) => p.user_id === uid);
+  if (!me) return "";
+  const a = avatarOf(me);
+  return `<div class="card avcard"><span class="bigav">${a ? a.e : "🎭"}</span>
+    <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
+    <button class="btn small" data-wheel="1">🎡 ${a ? "Retourner la roue" : "Tourner la roue"}</button></div>`;
+}
+function maybePromptWheel(state, ctx) {
+  const me = state.players.find((p) => p.user_id === ctx.uid);
+  if (!me || me.avatar || state.tournament.status === "finished" || wheelPrompted.has(me.id)) return;
+  wheelPrompted.add(me.id);
+  openWheel({ tid: state.tournament.id, players: state.players, me });
 }
