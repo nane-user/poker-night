@@ -535,6 +535,7 @@ function avatarCard(players, uid) {
     <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
     <button class="btn small" data-avatar="1">🎭 ${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
   const dealerShown = new Set();
+  }
 function maybeDealerWheel({ tournament: t, players }) {
   if (!t.dealer_player_id || !t.started_at || t.status === "finished" || dealerShown.has(t.id)) return;
   dealerShown.add(t.id);
