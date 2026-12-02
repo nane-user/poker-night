@@ -473,6 +473,7 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
         <button class="btn small" data-qr="${esc(joinLink(t.code))}" data-qrcode="${esc(t.code)}">QR code</button>
       </div>
     </div>
+    ${seatingCard(players, uid)}
     <div class="chips">
       <span class="chip ${t.status === "running" ? "live" : ""}">${status}</span>
       <span class="chip">Stack ${fmt(t.starting_stack)}</span>
@@ -482,7 +483,6 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
     ${notice}
     ${avatarCard(players, uid)}
     <div class="card"><div class="label">Thème</div>${themeButtons()}</div>
-    ${seatingCard(players, uid)}
     <div class="card">
       <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
       ${players.length ? `<ul class="players">${players.map((p) => `<li>
