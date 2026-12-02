@@ -540,8 +540,8 @@ function maybeDealerWheel({ tournament: t, players }) {
   dealerShown.add(t.id);
   if (serverNow() - parseTs(t.started_at) > 60000) return; // démarré depuis longtemps : pas de rejeu
   openDealerWheel({ players, dealerId: t.dealer_player_id });
-
 }
+
 function maybePromptAvatar(state, ctx) {
   const me = state.players.find((p) => p.user_id === ctx.uid);
   if (!me || me.avatar || state.tournament.status === "finished" || avatarPrompted.has(me.id)) return;
