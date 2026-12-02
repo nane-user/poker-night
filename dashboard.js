@@ -317,17 +317,20 @@ put("#st-nbb", nxBB === null ? "—" : fmtBB(nxBB), "st-num");
     const d = nowBB !== null && nxBB !== null ? nxBB - nowBB : null;
     put("#st-delta", d === null ? "" : `${d > 0 ? "+" : ""}${fmtBB(d)} BB`, "st-delta" + (d !== null && d < 0 ? " neg" : ""));
    
-    const rng = stk.querySelector("#st-range");
-    if (rng) {
-      const cap = 10000;
-const step = 10;
+const rng = stk.querySelector("#st-range");
 
-rng.step = step;
-rng.max = cap;
-stk.querySelector("#st-max").textContent = fmt(cap);
-      if (live === undefined && !dragging) rng.value = chips === null ? 0 : chips;
-    }
+if (rng) {
+  const cap = 10000;
+  const step = 10;
+
+  rng.step = step;
+  rng.max = 10000;
+  stk.querySelector("#st-max").textContent = fmt(10000);
+
+  if (live === undefined && !dragging) {
+    rng.value = chips === null ? 0 : chips;
   }
+}
   async function openStack() {
     const me = S && S.players.find((p) => p.user_id === ctx.uid);
     if (!me) return;
