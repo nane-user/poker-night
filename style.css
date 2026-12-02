@@ -6,7 +6,7 @@
 * { box-sizing: border-box; }
 html, body {
   margin: 0; color: var(--text); -webkit-text-size-adjust: 100%;
-  background: radial-gradient(120% 80% at 50% 0%, #14402f 0%, var(--bg) 60%) fixed;
+  background: radial-gradient(120% 80% at 50% 0%, var(--glow, #14402f) 0%, var(--bg) 60%) fixed;
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 body {
@@ -152,4 +152,31 @@ legend { padding: 0; }
 
 body.no-scroll {
   overflow: hidden;
+}
+
+/* ---------- choix du thème ---------- */
+.theme-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.theme-row .theme-btn { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--text); font: inherit; font-size: .9rem; cursor: pointer; width: auto; }
+.theme-row .theme-btn.on { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); font-weight: 700; }
+
+/* ---------- thèmes (le défaut « classic » = couleurs d'origine) ---------- */
+:root[data-theme="vegas"] {
+  --bg:#12051f; --card:#231040; --line:#5a2a9a; --text:#fdf2ff; --muted:#c3a6e0;
+  --gold:#ffd447; --accent:#ff2d95; --accent-ink:#1a0210;
+  --glow:#3b0f6b; --dash-glow:#3a0d5c; --dash-bg:#0e0418; --dash-bg2:#170726; --muted-d:#b99ad6;
+}
+:root[data-theme="western"] {
+  --bg:#1f130b; --card:#3a2415; --line:#6b4423; --text:#f6ead7; --muted:#c4a883;
+  --gold:#d9a441; --accent:#c8693a; --accent-ink:#1d0d04;
+  --glow:#4a2c17; --dash-glow:#3d2412; --dash-bg:#170e08; --dash-bg2:#21140b; --muted-d:#bfa684;
+}
+:root[data-theme="speakeasy"] {
+  --bg:#0c0a0a; --card:#1c1415; --line:#4a2328; --text:#efe6d8; --muted:#a8978a;
+  --gold:#c9a24b; --accent:#b5283c; --accent-ink:#fff4e6;
+  --glow:#2a1013; --dash-glow:#2a1114; --dash-bg:#0a0707; --dash-bg2:#140d0e; --muted-d:#a3938a;
+}
+:root[data-theme="ice"] {
+  --bg:#06141f; --card:#0f2c42; --line:#1f5c80; --text:#eaf6ff; --muted:#8fb4cc;
+  --gold:#7fd6ff; --accent:#35b6ff; --accent-ink:#04141f;
+  --glow:#0f3b5a; --dash-glow:#0d3350; --dash-bg:#050f17; --dash-bg2:#0b1c2a; --muted-d:#8fb0c4;
 }
