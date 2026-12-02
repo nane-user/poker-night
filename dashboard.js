@@ -351,7 +351,7 @@ if (rng) {
 </div>
         
       <div class="sh-card">
-        <div class="st-slide"><input type="range" id="st-range" min="0" max="1000" step="1" value="0" aria-label="Ajuster mon stack">
+        <div class="st-slide"><input type="range" id="st-range" min="0" max="10000" step="10" value="0" aria-label="Ajuster mon stack">
           <div class="st-scale"><span>0</span><span>Faites glisser pour ajuster</span><span id="st-max"></span></div></div>
         <label class="st-lab">Ou saisissez un montant<input id="st-amt" inputmode="numeric" placeholder="Ex. : 500"></label>
         <div class="st-btns"><button data-a="sminus">− Retirer</button><button data-a="sset">Définir</button><button data-a="splus">+ Ajouter</button></div>
