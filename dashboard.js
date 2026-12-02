@@ -1,4 +1,5 @@
 import { sb, rpc, friendly, syncClock, serverNow, parseTs } from "./api.js";
+import { keepAwake } from "./wake.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -134,6 +135,7 @@ export function mountDashboard(root, ctx) {
       rpc("tick_tournament", { p_tid: ctx.tid }).then(refresh).catch(() => {});
     }
   }
+  const releaseAwake = keepAwake(); // écran maintenu allumé pendant le tournoi
   const ticker = setInterval(tick, 250);
   const resync = setInterval(doSync, 60000);
 
@@ -249,11 +251,12 @@ export function mountDashboard(root, ctx) {
       return;
     }
     ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Classement</h2><button class="sh-close" data-a="close">Fermer</button></div>
+      ${me && me.status === "active" && me.table_no != null ? `<div class="sh-card gold myseat">Votre place : <b>Table ${me.table_no} · Siège ${me.seat_no}</b></div>` : ""}
       ${hasPrize ? `<div class="sh-card gold"><h3>Prizepool · ${money(poolOf(t, players))}</h3>
         <p class="muted">${players.length} joueur(s) · ${players.reduce((a, p) => a + p.rebuys, 0)} recave(s) · buy-in ${money(t.buy_in)}</p>
         ${gains.map((g, i) => `<div class="rk"><span class="n">${i + 1}</span><span class="p">${ordinal(i + 1)}</span><b class="g">${money(g)}</b></div>`).join("")}</div>` : ""}
       <div class="sh-card"><h3>En jeu (${st.active.length})</h3>
-        ${st.active.map((p) => `<div class="rk"><span class="p">${esc(p.nickname)}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}</span></div>`).join("")}</div>
+        ${st.active.map((p) => `<div class="rk"><span class="p">${esc(p.nickname)}${p.rebuys ? ` <small>· ${p.rebuys} recave${p.rebuys > 1 ? "s" : ""}</small>` : ""}</span>${p.table_no != null ? `<small class="seatlbl">T${p.table_no} · S${p.seat_no}</small>` : ""}</div>`).join("")}</div>
       <div class="sh-card"><h3>Éliminés</h3>
         ${st.out.map(({ p, place }) => `<div class="rk"><span class="n">${place}</span><span class="p">${esc(p.nickname)}<small>${p.eliminated_by ? ` · par ${esc(nameOf(p.eliminated_by) || "?")}` : ""}</small></span>${hasPrize && place <= gains.length ? `<b class="g">${money(gains[place - 1])}</b>` : ""}</div>`).join("") || `<p class="muted">Aucune élimination pour le moment.</p>`}</div></div>`;
   }
@@ -377,6 +380,9 @@ export function mountDashboard(root, ctx) {
         ${players.map(row).join("") || `<p class="muted">Aucun joueur.</p>`}
         <div class="add"><input id="newp" maxlength="20" placeholder="Ajouter un joueur (pseudo)"><button data-a="addp">Ajouter</button></div>
       </div>
+      <div class="sh-card"><h3>Placement aux tables</h3>
+        <div class="add"><input id="tbl-size2" inputmode="numeric" value="9" aria-label="Joueurs par table"><button data-a="draw">🎲 Tirer au sort</button></div>
+        <p class="muted">Nombre de joueurs par table. Tire au sort les places des joueurs encore en jeu (remplace le tirage précédent).</p></div>
       ${prizeCard(t, players)}
       <div class="sh-card"><h3>Blindes</h3>
         <div class="lv head"><span></span><span>PB</span><span>GB</span><span>Ante</span><span>Min</span><span></span></div>
@@ -417,6 +423,12 @@ export function mountDashboard(root, ctx) {
     if (a === "elim") return act(b, () => rpc("admin_eliminate", { p_player_id: id }));
     if (a === "rebuy") return act(b, () => rpc("admin_rebuy", { p_player_id: id }), "Recave enregistrée");
     if (a === "refuse") return act(b, () => rpc("admin_clear_request", { p_player_id: id }));
+    if (a === "draw") {
+      const size = Number(sheet.querySelector("#tbl-size2").value);
+      if (!Number.isInteger(size) || size < 2 || size > 12) return toast("Joueurs par table : entre 2 et 12.");
+      if (confirm("Tirer au sort les places des joueurs encore en jeu ?")) act(b, () => rpc("admin_draw_seats", { p_tid: ctx.tid, p_table_size: size }), "Places tirées au sort !");
+      return;
+    }
     if (a === "reinstate") {
       if (confirm(`Rétablir ${pl ? pl.nickname : "ce joueur"} dans le tournoi (sans recave) ?`)) act(b, () => rpc("admin_reinstate", { p_player_id: id }));
       return;
@@ -485,7 +497,7 @@ export function mountDashboard(root, ctx) {
       refreshStack();
     },
     destroy() {
-      clearInterval(ticker); clearInterval(resync); clearTimeout(confirmTimer);
+      clearInterval(ticker); clearInterval(resync); clearTimeout(confirmTimer); releaseAwake();
       window.removeEventListener("online", onOnline);
       document.body.classList.remove("no-scroll");
       sheet.remove();
