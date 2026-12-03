@@ -3,6 +3,7 @@ import { keepAwake } from "./wake.js";
 import { openAvatarPicker } from "./avatar-picker.js";
 import { withAv, avEmoji, avatarOf } from "./avatars.js";
 import { themeButtons } from "./themes.js";
+import { ico, ornament } from "./icons.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -136,12 +137,12 @@ export function mountDashboard(root, ctx) {
   const breakText = (rem) => {
     const { tournament: t, levels } = S;
     const cur = byLevel(levels, t.current_level);
-    if (cur && cur.is_break) return "☕ Pause en cours";
+    if (cur && cur.is_break) return "Pause en cours";
     const nb = levels.find((l) => l.level > t.current_level && l.is_break);
     if (!nb) return "Aucune pause à venir";
     let ms = Math.max(0, rem);
     for (const l of levels) if (l.level > t.current_level && l.level < nb.level) ms += l.duration_min * 60000;
-    return `☕ Prochaine pause (${nb.duration_min} min) après le niveau ${playNo(levels, nb.level)} · dans ${fmtTime(ms)}`;
+    return `Prochaine pause (${nb.duration_min} min) après le niveau ${playNo(levels, nb.level)} · dans ${fmtTime(ms)}`;
   };
 
   function tick() {
@@ -153,6 +154,11 @@ export function mountDashboard(root, ctx) {
     if (el) {
       el.textContent = synced || !running ? fmtTime(rem) : "--:--";
       el.classList.toggle("low", running && rem < 60000);
+    }
+    const pg = dash.querySelector("#d-prog");
+    if (pg) {
+      const lv = byLevel(S.levels, t.current_level), total = lv ? lv.duration_min * 60000 : 0;
+      pg.style.setProperty("--p", total > 0 ? Math.min(1, Math.max(0, 1 - rem / total)).toFixed(4) : 0);
     }
     const ck = dash.querySelector("#d-clock");
     if (ck) ck.textContent = new Date(serverNow()).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -186,7 +192,7 @@ export function mountDashboard(root, ctx) {
     const next = byLevel(levels, t.current_level + 1);
     const gains = payouts(t, players);
     const prizeHTML = Number(t.buy_in) > 0
-      ? `<div class="d-prize"><span class="pp">💰 ${money(poolOf(t, players))}</span>${gains.slice(0, 4).map((g, i) => `<span>${ordinal(i + 1)} <b>${money(g)}</b></span>`).join("")}${gains.length > 4 ? `<span>+${gains.length - 4}</span>` : ""}</div>`
+      ? `<div class="d-prize"><span class="pp">${ico("coins", 18)}${money(poolOf(t, players))}</span>${gains.slice(0, 4).map((g, i) => `<span>${ordinal(i + 1)} <b>${money(g)}</b></span>`).join("")}${gains.length > 4 ? `<span>+${gains.length - 4}</span>` : ""}</div>`
       : "";
 
     const shown = isBreak ? nextPlay : cur;
@@ -194,9 +200,9 @@ export function mountDashboard(root, ctx) {
     const digits = shown ? Math.max(String(shown.small_blind).length, String(shown.big_blind).length, hasAnte ? String(shown.ante).length : 0) : 0;
     const blinds = shown ? `
       <div class="d-blinds ${isBreak ? "dim" : ""} ${hasAnte ? "" : "no-ante"} ${digits <= 3 ? "n3" : digits === 4 ? "n4" : "n5"}">
-        <div><small>PETITE BLINDE</small><b>${fmt(shown.small_blind)}</b></div>
-        <div><small>GROSSE BLINDE</small><b>${fmt(shown.big_blind)}</b></div>
-        ${hasAnte ? `<div><small>ANTE</small><b>${fmt(shown.ante)}</b></div>` : ""}
+        <div><small>Petite blinde</small><b>${fmt(shown.small_blind)}</b></div>
+        <div><small>Grosse blinde</small><b>${fmt(shown.big_blind)}</b></div>
+        ${hasAnte ? `<div><small>Ante</small><b>${fmt(shown.ante)}</b></div>` : ""}
       </div>` : "";
 
     let nextHTML;
@@ -204,7 +210,7 @@ export function mountDashboard(root, ctx) {
     else if (!next) nextHTML = "Dernier niveau";
     else if (next.is_break) {
       const after = levels.find((l) => l.level > next.level && !l.is_break);
-      nextHTML = `☕ Ensuite : pause de ${next.duration_min} min${after ? ` puis <b>${esc(blindsText(after))}</b>` : ""}`;
+      nextHTML = `Ensuite : pause de ${next.duration_min} min${after ? ` puis <b>${esc(blindsText(after))}</b>` : ""}`;
     } else nextHTML = `Prochain : <b>${esc(blindsText(next))}</b>`;
 
     // Barre joueur (si l'utilisateur participe : un joueur normal, ou l'admin qui joue aussi)
@@ -212,34 +218,40 @@ export function mountDashboard(root, ctx) {
     if (me) {
       if (me.status === "eliminated") {
         const mine = standings(players).out.find((o) => o.p.id === me.id);
-        playerBar = `<footer class="d-bottom spec"><div class="d-out">👁 Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}${t.rebuys_allowed && !canRebuyFor(t, me) ? " · recaves terminées" : ""}</div>${canRebuyFor(t, me) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
+        playerBar = `<footer class="d-bottom spec"><div class="d-out">${ico("eye", 20)}Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}${t.rebuys_allowed && !canRebuyFor(t, me) ? " · recaves terminées" : ""}</div>${canRebuyFor(t, me) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
       } else
-        playerBar = `<footer class="d-bottom"><button class="d-elim" data-a="elim">JE SUIS ÉLIMINÉ</button></footer>`;
+        playerBar = `<footer class="d-bottom"><button class="d-elim" data-a="elim">Je suis éliminé</button></footer>`;
     }
     // Barre administrateur (en plus de la barre joueur si l'admin participe)
     const adminBar = ctx.isAdmin ? `<footer class="d-bottom admin">
-        <button class="d-btn" data-a="toggle">${paused ? "▶ Reprendre" : "⏸ Pause"}</button>
-        <button class="d-btn" data-a="next">⏭ Niveau suivant</button>
-        <button class="d-btn gold" data-a="manage">⚙ Gérer${pending ? ` <i>${pending}</i>` : ""}</button>
+        <button class="d-btn" data-a="toggle">${ico(paused ? "play" : "pause", 22)}${paused ? "Reprendre" : "Pause"}</button>
+        <button class="d-btn" data-a="next">${ico("next", 22)}Niveau suivant</button>
+        <button class="d-btn gold" data-a="manage">${ico("shield", 22)}<span>Gérer${pending ? `<i>${pending}</i>` : ""}</span></button>
       </footer>` : "";
     const bottom = adminBar + playerBar;
 
     dash.innerHTML = `
       <header class="d-top">
-        <div class="d-name">${esc(t.name)}</div>
-        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">🪙</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">🏆</button><button class="d-rank" data-a="settings" aria-label="Paramètres">🎨</button><span class="d-status ${paused ? "paused" : "live"}">${paused ? "EN PAUSE" : "EN COURS"}</span><span id="d-clock" class="d-clock"></span></div>
+        <div class="d-id">
+          <div class="d-name">${esc(t.name)}</div>
+          <div class="d-state"><span class="d-status ${paused ? "paused" : "live"}" role="status"><i></i>${paused ? "En pause" : "En cours"}</span><span id="d-clock" class="d-clock"></span></div>
+        </div>
+        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
-        <div class="d-timer" id="d-timer">--:--</div>
-        <div class="d-level">${isBreak ? "☕ PAUSE" : `NIVEAU ${playNo(levels, t.current_level)}`}</div>
+        <div class="d-level">${isBreak ? "Pause" : `Niveau ${playNo(levels, t.current_level)}`}</div>
+        <div class="d-clockwrap">
+          <div class="d-timer" id="d-timer">--:--</div>
+          <div class="d-prog" aria-hidden="true"><i id="d-prog"></i></div>
+        </div>
         ${blinds}
         <div class="d-next">${nextHTML}</div>
       </div>
       <div class="d-stats">
-        <div><b>${active}</b><small>EN JEU</small></div>
-        <div><b>${players.length - active}</b><small>ÉLIMINÉS</small></div>
-        <div><b class="d-dur" id="d-elapsed">—</b><small>DURÉE TOURNOI</small></div>
-        <div><b>${rebuys}</b><small>RECAVES</small></div>
+        <div><b>${active}</b><small>En jeu</small></div>
+        <div><b>${players.length - active}</b><small>Éliminés</small></div>
+        <div><b class="d-dur" id="d-elapsed">—</b><small>Durée</small></div>
+        <div><b>${rebuys}</b><small>Recaves</small></div>
       </div>
       ${prizeHTML}
       <div class="d-break" id="d-break"></div>
@@ -292,7 +304,7 @@ export function mountDashboard(root, ctx) {
       const av = me ? avatarOf(me) : null;
       ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Paramètres</h2><button class="sh-close" data-a="close">Fermer</button></div>
         ${me ? `<div class="sh-card"><h3>Avatar</h3><p class="muted">${av ? `Actuel : ${av.e} ${esc(av.n)}` : "Aucun avatar choisi pour le moment."}</p>
-          <button class="wide" data-a="avatar">🎭 ${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>` : ""}
+          <button class="wide" data-a="avatar">${ico("smile", 18)}${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>` : ""}
         <div class="sh-card"><h3>Thème</h3>${themeButtons()}<p class="muted">Le thème est propre à votre appareil.</p></div></div>`;
       return;
     }
@@ -466,10 +478,10 @@ async function openStack() {
       <div class="pl-act">
         ${p.status === "active" ? `<button data-a="elim" data-id="${p.id}">Éliminer</button>` : `<button data-a="reinstate" data-id="${p.id}">Rétablir</button>`}
         ${rebuyBtn(p)}
-        <button class="x" data-a="remove" data-id="${p.id}" aria-label="Retirer ${esc(p.nickname)}">✕</button>
+        <button class="x" data-a="remove" data-id="${p.id}" aria-label="Retirer ${esc(p.nickname)}">${ico("x", 16)}</button>
       </div></div>`;
     const lvRow = (l) => `<div class="lv" data-lv="${l.level}">
-      <span class="lvl">${l.is_break ? "☕" : "N" + playNo(levels, l.level)}</span>
+      <span class="lvl">${l.is_break ? ico("coffee", 18) : "N" + playNo(levels, l.level)}</span>
       ${l.is_break ? `<span class="lv-break">Pause</span><span></span><span></span>` : `
         <input inputmode="numeric" data-k="sb" value="${l.small_blind}" aria-label="Petite blinde">
         <input inputmode="numeric" data-k="bb" value="${l.big_blind}" aria-label="Grosse blinde">
@@ -488,16 +500,16 @@ async function openStack() {
       <div class="sh-card"><h3>Joueurs (${active.length} en jeu / ${players.length})</h3>
         ${players.map(row).join("") || `<p class="muted">Aucun joueur.</p>`}
         <div class="add"><input id="newp" maxlength="20" placeholder="Ajouter un joueur (pseudo)"><button data-a="addp">Ajouter</button></div>
-        ${players.some((p) => p.user_id === ctx.uid) ? "" : `<button class="wide" data-a="joinme">🎮 Participer au tournoi (en gardant l’administration)</button>`}
+        ${players.some((p) => p.user_id === ctx.uid) ? "" : `<button class="wide" data-a="joinme">${ico("users", 18)}Participer au tournoi (en gardant l’administration)</button>`}
       </div>
       <div class="sh-card"><h3>Placement aux tables</h3>
-        <div class="add"><input id="tbl-size2" inputmode="numeric" value="9" aria-label="Joueurs par table"><button data-a="draw">🎲 Tirer au sort</button></div>
+        <div class="add"><input id="tbl-size2" inputmode="numeric" value="9" aria-label="Joueurs par table"><button data-a="draw">${ico("dice", 18)}Tirer au sort</button></div>
         <p class="muted">Nombre de joueurs par table. Tire au sort les places des joueurs encore en jeu (remplace le tirage précédent).</p></div>
       ${prizeCard(t, players)}
       <div class="sh-card"><h3>Blindes</h3>
         <div class="lv head"><span></span><span>PB</span><span>GB</span><span>Ante</span><span>Min</span><span></span></div>
         ${levels.filter((l) => l.level >= t.current_level).map(lvRow).join("")}
-        <button class="wide" data-a="addlv">+ Ajouter un niveau</button>
+        <button class="wide" data-a="addlv">${ico("plus", 18)}Ajouter un niveau</button>
         <p class="muted">Les modifications s’appliquent à tous les joueurs immédiatement.</p>
       </div>
       <div class="sh-card danger"><h3>Terminer le tournoi</h3>
@@ -693,10 +705,10 @@ export function renderFinal(root, { tournament: t, players, levels }, _ctx, even
   trophies.forEach((tr) => tr.ids.forEach((id) => { troOf[id] = (troOf[id] || "") + tr.e; }));
 
   root.innerHTML = `<section class="final">
-    <div class="f-confetti" aria-hidden="true">🎉 ✨ 🎊 ✨ 🎉</div>
-    <div class="f-trophy">🏆</div>
-    <div class="f-label">FÉLICITATIONS</div>
+    <div class="f-trophy" aria-hidden="true">${ico("trophy", 44)}</div>
+    <div class="f-label">Félicitations</div>
     <div class="f-winner">${winner ? esc(withAv(winner)) : "—"}</div>
+    ${ornament()}
     <div class="f-sub">Vainqueur de ${esc(t.name)}${winGain > 0 ? ` · <b class="g">${money(winGain)}</b>` : ""}</div>
     ${podium.length ? `<div class="f-card"><h3>Gains</h3><ol class="f-rank">
       ${podium.map(({ place, p, pc, amount }) => `<li class="${place === 1 ? "first" : ""}"><span class="n">${place}</span><span class="p">${esc(withAv(p))}</span><span class="d">${pc} %</span><b class="g">${money(amount)}</b></li>`).join("")}
