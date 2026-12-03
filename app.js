@@ -7,7 +7,6 @@ import { openDealerWheel } from "./wheel.js";
 import { qrSvg } from "./qr.js";
 import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
 import { avatarOf, avEmoji } from "./avatars.js";
-import { themeButtons } from "./themes.js";
 import { ico, chipMark, ornament } from "./icons.js";
 
 const app = document.getElementById("app");
@@ -520,7 +519,6 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
     </div>
     ${notice}
     ${avatarCard(players, uid)}
-    <div class="card"><div class="label">Thème visuel</div>${themeButtons()}</div>
     <div class="card">
       <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
       ${players.length ? `<ul class="players">${players.map((p) => `<li>
