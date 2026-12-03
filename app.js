@@ -8,6 +8,7 @@ import { qrSvg } from "./qr.js";
 import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
 import { avatarOf, avEmoji } from "./avatars.js";
 import { themeButtons } from "./themes.js";
+import { ico, chipMark, ornament } from "./icons.js";
 
 const app = document.getElementById("app");
 const $ = (s) => app.querySelector(s);
@@ -102,7 +103,7 @@ if (st) {
   if (s) {
     const url = s.dataset.share;
     if (navigator.share) {
-      try { await navigator.share({ title: "Poker Tournoi", text: "Rejoins mon tournoi de poker !", url }); return; }
+      try { await navigator.share({ title: "Poker Night", text: "Rejoins mon tournoi de poker !", url }); return; }
       catch (err) { if (err.name === "AbortError") return; }
     }
     await copy(url); toast("Lien copié !");
@@ -125,8 +126,6 @@ async function route() {
   if (page === "t") return viewLobby(code);
   return viewHome();
 }
-window.addEventListener("hashchange", route);
-route();
 
 /* ---------- configuration manquante ---------- */
 function viewSetup() {
@@ -139,13 +138,23 @@ function viewSetup() {
 /* ---------- accueil ---------- */
 function viewHome() {
   const last = getLast();
-  app.innerHTML = `<section class="screen center">
-    <div class="logo">♠</div>
-    <h1 class="big-title">Poker Tournoi</h1>
-    <p class="sub">Gérez votre tournoi en temps réel, du premier jeton au dernier.</p>
-    <a class="btn primary big" href="#/create">Créer un tournoi</a>
-    <a class="btn big" href="#/join">Rejoindre un tournoi</a>
-    ${last ? `<a class="btn" href="#/t/${esc(last)}">Reprendre le tournoi ${esc(last)}</a>` : ""}
+  app.innerHTML = `<section class="screen center home">
+    <div class="hero">
+      ${chipMark(104)}
+      <h1 class="brand">Poker <em>Night</em></h1>
+      <p class="tagline">Gérez votre tournoi en temps réel, du premier jeton au dernier.</p>
+      ${ornament()}
+    </div>
+    <div class="actions">
+      <a class="btn primary big" href="#/create">Créer un tournoi</a>
+      <a class="btn big" href="#/join">Rejoindre un tournoi</a>
+    </div>
+    ${last ? `<a class="resume" href="#/t/${esc(last)}"><div><span>Reprendre le tournoi</span><b>${esc(last)}</b></div>${ico("chevron-right", 20)}</a>` : ""}
+    <div class="perks">
+      <div>${ico("clock", 24)}Blindes et minuteur en direct</div>
+      <div>${ico("table", 24)}Tirage et plan de table</div>
+      <div>${ico("trophy", 24)}Classement et gains</div>
+    </div>
   </section>`;
 }
 
@@ -156,17 +165,21 @@ const DEFAULT_ROWS = [[10, 20], [20, 40], [30, 60], [40, 80], [50, 100], [75, 15
 function viewCreate() {
   let rows = DEFAULT_ROWS.map(([s, b]) => ({ sb: s, bb: b, ante: 0 }));
   app.innerHTML = `<section class="screen">
-    <header class="top"><a class="back" href="#/" aria-label="Retour">←</a><h1>Nouveau tournoi</h1></header>
+    <header class="top"><a class="back" href="#/" aria-label="Retour">${ico("chevron-left", 22)}</a><h1>Nouveau tournoi</h1></header>
     <form id="f" class="stack" novalidate>
-      <label class="field"><span>Nom du tournoi</span>
-        <input id="name" maxlength="60" autocomplete="off" placeholder="Ex. : Poker du vendredi"></label>
-      <div class="grid2">
-        <label class="field"><span>Joueurs maximum</span><input id="max" inputmode="numeric" value="10"></label>
-        <label class="field"><span>Stack initial</span><input id="stack" inputmode="numeric" value="1600"></label>
+      <div class="card form-card">
+        <h2>Le tournoi</h2>
+        <label class="field"><span>Nom du tournoi</span>
+          <input id="name" maxlength="60" autocomplete="off" placeholder="Ex. : Poker du vendredi"></label>
+        <div class="grid2">
+          <label class="field"><span>Joueurs maximum</span><input id="max" inputmode="numeric" value="10"></label>
+          <label class="field"><span>Stack initial</span><input id="stack" inputmode="numeric" value="1600"></label>
+        </div>
+        <label class="field"><span>Durée d’un niveau (minutes)</span><input id="dur" inputmode="numeric" value="15"></label>
+        <label class="field"><span>Buy-in par joueur (€)</span><input id="buyin" inputmode="decimal" value="0"></label>
+        <p class="hint">Mettez 0 s’il n’y a pas de prizepool.</p>
       </div>
-      <label class="field"><span>Durée d’un niveau (minutes)</span><input id="dur" inputmode="numeric" value="15"></label>
-      <label class="field"><span>Buy-in par joueur (€) — 0 si pas de prizepool</span><input id="buyin" inputmode="decimal" value="0"></label>
-      <div class="card" id="pzBox" hidden>
+      <div class="card form-card" id="pzBox" hidden>
         <h2>Répartition des gains</h2>
         <div class="grid3">
           <label class="field"><span>1er (%)</span><input id="pc1" inputmode="decimal" value="50"></label>
@@ -177,34 +190,45 @@ function viewCreate() {
         <p class="hint">Mettez 0 au 3e (ou aux 2e et 3e) pour ne payer que 2 places (ou 1). Modifiable ensuite dans « Gérer ».</p>
       </div>
 
-      <div class="card">
+      <div class="card form-card">
         <h2>Structure des blindes</h2>
         <div id="rows"></div>
-        <button type="button" class="btn small" id="addRow">+ Ajouter un niveau</button>
+        <button type="button" class="btn small" id="addRow">${ico("plus", 18)}Ajouter un niveau</button>
         <p class="hint">Les antes sont à 0 par défaut : saisissez-les si vous en utilisez.</p>
       </div>
 
-      <div class="grid2">
-        <label class="field"><span>Pause tous les N niveaux</span><input id="brkEvery" inputmode="numeric" value="4"></label>
-        <label class="field"><span>Durée de la pause (min)</span><input id="brkDur" inputmode="numeric" value="10"></label>
-      </div>
-      <p class="hint">Mettez 0 pour ne pas avoir de pause.</p>
-
-      <label class="switch-row"><input type="checkbox" id="rebuy"> Recaves autorisées</label>
-      <div class="stack" id="rebBox" hidden>
-        <label class="field"><span>Recaves possibles jusqu’au niveau n° (vide = jusqu’à la fin)</span>
-          <input id="rebLvl" inputmode="numeric" placeholder="Ex. : 6"></label>
-        <label class="field"><span>Nombre maximum de recaves par joueur (vide = illimité)</span>
-          <input id="rebMax" inputmode="numeric" placeholder="Ex. : 2"></label>
-        <p class="hint">Les recaves se ferment automatiquement au niveau indiqué ou quand un joueur atteint son maximum.</p>
+      <div class="card form-card">
+        <h2>Pauses</h2>
+        <div class="grid2">
+          <label class="field"><span>Pause tous les N niveaux</span><input id="brkEvery" inputmode="numeric" value="4"></label>
+          <label class="field"><span>Durée de la pause (min)</span><input id="brkDur" inputmode="numeric" value="10"></label>
+        </div>
+        <p class="hint">Mettez 0 pour ne pas avoir de pause.</p>
       </div>
 
-      <label class="field"><span>Inscriptions encore ouvertes après le démarrage (minutes)</span>
-        <input id="reg" inputmode="numeric" value="0"></label>
-      <p class="hint">Avant le démarrage, les inscriptions sont toujours ouvertes. 0 = closes dès le lancement.</p>
+      <div class="card form-card">
+        <h2>Recaves</h2>
+        <label class="switch-row"><input type="checkbox" id="rebuy"> Recaves autorisées</label>
+        <div class="stack" id="rebBox" hidden>
+          <label class="field"><span>Recaves possibles jusqu’au niveau n° (vide = jusqu’à la fin)</span>
+            <input id="rebLvl" inputmode="numeric" placeholder="Ex. : 6"></label>
+          <label class="field"><span>Nombre maximum de recaves par joueur (vide = illimité)</span>
+            <input id="rebMax" inputmode="numeric" placeholder="Ex. : 2"></label>
+          <p class="hint">Les recaves se ferment automatiquement au niveau indiqué ou quand un joueur atteint son maximum.</p>
+        </div>
+      </div>
 
-      <p class="error" id="err" role="alert"></p>
-      <button class="btn primary big" id="go" type="submit">Créer le tournoi</button>
+      <div class="card form-card">
+        <h2>Inscriptions</h2>
+        <label class="field"><span>Encore ouvertes après le démarrage (minutes)</span>
+          <input id="reg" inputmode="numeric" value="0"></label>
+        <p class="hint">Avant le démarrage, les inscriptions sont toujours ouvertes. 0 = closes dès le lancement.</p>
+      </div>
+
+      <div class="sticky-cta">
+        <p class="error" id="err" role="alert"></p>
+        <button class="btn primary big" id="go" type="submit">Créer le tournoi</button>
+      </div>
     </form>
   </section>`;
 
@@ -215,7 +239,7 @@ function viewCreate() {
         <input inputmode="numeric" data-i="${i}" data-k="sb" value="${esc(r.sb)}" aria-label="Petite blinde, niveau ${i + 1}">
         <input inputmode="numeric" data-i="${i}" data-k="bb" value="${esc(r.bb)}" aria-label="Grosse blinde, niveau ${i + 1}">
         <input inputmode="numeric" data-i="${i}" data-k="ante" value="${esc(r.ante)}" aria-label="Ante, niveau ${i + 1}">
-        <button type="button" class="icon" data-del="${i}" aria-label="Supprimer le niveau ${i + 1}">✕</button>
+        <button type="button" class="icon" data-del="${i}" aria-label="Supprimer le niveau ${i + 1}">${ico("x", 18)}</button>
       </div>`).join("");
   };
   renderRows();
@@ -327,20 +351,20 @@ function viewCreated(code) {
   if (!entry) { location.hash = `#/t/${code}`; return; }
   const link = joinLink(code);
   app.innerHTML = `<section class="screen">
-    <header class="top"><h1>Tournoi créé ✔</h1></header>
-    <div class="card center">
+    <header class="top"><span class="okmark">${ico("check", 20)}</span><h1>Tournoi créé</h1></header>
+    <div class="card ticket center">
       <div class="label">Code à donner aux joueurs</div>
       <div class="code">${esc(code)}</div>
       <div class="row">
-        <button class="btn small" data-copy="${esc(code)}">Copier le code</button>
-        <button class="btn small" data-share="${esc(link)}">Partager le lien</button>
-        <button class="btn small" data-qr="${esc(link)}" data-qrcode="${esc(code)}">QR code</button>
+        <button class="btn small" data-copy="${esc(code)}">${ico("copy", 18)}Copier le code</button>
+        <button class="btn small" data-share="${esc(link)}">${ico("share", 18)}Partager le lien</button>
+        <button class="btn small" data-qr="${esc(link)}" data-qrcode="${esc(code)}">${ico("qr", 18)}QR code</button>
       </div>
     </div>
     <div class="card">
       <div class="label">Secret administrateur</div>
       <div class="secret">${esc(entry.secret)}</div>
-      <button class="btn small" data-copy="${esc(entry.secret)}">Copier le secret</button>
+      <button class="btn small" data-copy="${esc(entry.secret)}">${ico("copy", 18)}Copier le secret</button>
       <p class="hint">Gardez-le précieusement : il permet de retrouver l’administration depuis un autre appareil ou si vous effacez les données du navigateur. Ne le partagez pas aux joueurs.</p>
     </div>
     <a class="btn primary big" href="#/t/${esc(code)}">Ouvrir le salon</a>
@@ -350,7 +374,7 @@ function viewCreated(code) {
 /* ---------- rejoindre / récupérer l'administration ---------- */
 function viewJoin(prefill) {
   app.innerHTML = `<section class="screen">
-    <header class="top"><a class="back" href="#/" aria-label="Retour">←</a><h1>Rejoindre un tournoi</h1></header>
+    <header class="top"><a class="back" href="#/" aria-label="Retour">${ico("chevron-left", 22)}</a><h1>Rejoindre un tournoi</h1></header>
     <form id="f" class="stack" novalidate>
       <label class="field"><span>Code du tournoi</span>
         <input id="code" class="code-input" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(prefill)}"></label>
@@ -477,14 +501,14 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
   const notice = t.status === "registration" ? "" :
     `<div class="card"><p class="sub">Le tournoi a démarré. Le tableau de bord arrive à l’étape suivante.</p></div>`;
   app.innerHTML = `<section class="screen">
-    <header class="top"><a class="back" href="#/" aria-label="Accueil">←</a><h1>${esc(t.name)}</h1></header>
-    <div class="card center">
+    <header class="top"><a class="back" href="#/" aria-label="Accueil">${ico("chevron-left", 22)}</a><h1>${esc(t.name)}</h1></header>
+    <div class="card ticket center">
       <div class="label">Code du tournoi</div>
       <div class="code">${esc(t.code)}</div>
       <div class="row">
-        <button class="btn small" data-copy="${esc(t.code)}">Copier le code</button>
-        <button class="btn small" data-share="${esc(joinLink(t.code))}">Partager le lien</button>
-        <button class="btn small" data-qr="${esc(joinLink(t.code))}" data-qrcode="${esc(t.code)}">QR code</button>
+        <button class="btn small" data-copy="${esc(t.code)}">${ico("copy", 18)}Copier le code</button>
+        <button class="btn small" data-share="${esc(joinLink(t.code))}">${ico("share", 18)}Partager le lien</button>
+        <button class="btn small" data-qr="${esc(joinLink(t.code))}" data-qrcode="${esc(t.code)}">${ico("qr", 18)}QR code</button>
       </div>
     </div>
     ${seatingCard(players, uid)}
@@ -496,7 +520,7 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
     </div>
     ${notice}
     ${avatarCard(players, uid)}
-    <div class="card"><div class="label">Thème</div>${themeButtons()}</div>
+    <div class="card"><div class="label">Thème visuel</div>${themeButtons()}</div>
     <div class="card">
       <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
       ${players.length ? `<ul class="players">${players.map((p) => `<li>
@@ -506,13 +530,13 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
           ${p.status === "eliminated" ? `<span class="badge out">Éliminé</span>` : ""}
         </li>`).join("")}</ul>` : `<p class="empty">Aucun joueur inscrit pour le moment.</p>`}
     </div>
-    ${isAdmin ? `<div class="card">
+    ${isAdmin ? `<div class="card admin-card">
       <h2>Organisateur</h2>
       <p class="sub">Vous avez les droits d’administration sur ce tournoi.</p>
       ${t.status !== "finished" ? (players.some((p) => p.user_id === uid)
-        ? `<p class="hint">🎮 Vous participez aussi en tant que joueur.</p>`
-        : `<button class="btn" data-adminjoin="1">🎮 Participer au tournoi</button>`) : ""}
-      ${t.status !== "finished" ? `<div class="draw"><label class="field"><span>Joueurs par table</span><input id="tbl-size" inputmode="numeric" value="${esc(tableSize)}"></label><button class="btn" data-draw="${t.id}" data-has="${players.some((p) => p.table_no != null) ? 1 : 0}">🎲 ${players.some((p) => p.table_no != null) ? "Refaire le tirage" : "Tirer au sort les places"}</button></div>` : ""}
+        ? `<p class="hint">Vous participez aussi en tant que joueur.</p>`
+        : `<button class="btn" data-adminjoin="1">${ico("users", 18)}Participer au tournoi</button>`) : ""}
+      ${t.status !== "finished" ? `<div class="draw"><label class="field"><span>Joueurs par table</span><input id="tbl-size" inputmode="numeric" value="${esc(tableSize)}"></label><button class="btn" data-draw="${t.id}" data-has="${players.some((p) => p.table_no != null) ? 1 : 0}">${ico("dice", 18)}${players.some((p) => p.table_no != null) ? "Refaire le tirage" : "Tirer au sort les places"}</button></div>` : ""}
       ${t.status === "registration" ? `<button class="btn primary big" data-start="${t.id}" ${players.length < 2 ? "disabled" : ""}>Démarrer le tournoi</button>
       ${players.length < 2 ? `<p class="hint">Il faut au moins 2 joueurs inscrits pour démarrer (actuellement ${players.length}).</p>` : ""}` : ""}
       ${entry && entry.secret ? `<button class="btn small" data-copy="${esc(entry.secret)}">Copier le secret administrateur</button>` : ""}
@@ -554,9 +578,9 @@ function avatarCard(players, uid) {
   const me = players.find((p) => p.user_id === uid);
   if (!me) return "";
   const a = avatarOf(me);
-  return `<div class="card avcard"><span class="bigav">${a ? a.e : "🎭"}</span>
+  return `<div class="card avcard"><span class="bigav">${a ? a.e : ico("smile", 28)}</span>
     <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
-    <button class="btn small" data-avatar="1">🎭 ${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
+    <button class="btn small" data-avatar="1">${ico("smile", 18)}${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
 }
 function maybePromptAvatar(state, ctx) {
   const me = state.players.find((p) => p.user_id === ctx.uid);
@@ -594,3 +618,7 @@ async function maybeShowDealer(state) {
   seenSet(seen);
   openDealerWheel({ players: state.players, dealerId });
 }
+
+/* ---------- démarrage : en fin de fichier, une fois toutes les constantes initialisées ---------- */
+window.addEventListener("hashchange", route);
+route();
