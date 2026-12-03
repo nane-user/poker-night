@@ -236,7 +236,7 @@ export function mountDashboard(root, ctx) {
           <div class="d-name">${esc(t.name)}</div>
           <div class="d-state"><span class="d-status ${paused ? "paused" : "live"}" role="status"><i></i>${paused ? "En pause" : "En cours"}</span><span id="d-clock" class="d-clock"></span></div>
         </div>
-        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>
+        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="ref" aria-label="Jetons et combinaisons">${ico("coins", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
         <div class="d-level">${isBreak ? "Pause" : `Niveau ${playNo(levels, t.current_level)}`}</div>
@@ -268,6 +268,7 @@ export function mountDashboard(root, ctx) {
     if (a === "manage") { sheetOpen = true; sheet.hidden = false; document.body.classList.add("no-scroll"); renderSheet(); return; }
     if (a === "rank") return openOverlay("rank");
     if (a === "settings") return openOverlay("settings");
+    if (a === "ref") return openOverlay("ref");
     if (a === "stack") return openStack();
     if (a === "elim") return openOverlay("pick");
     if (a === "rebuyme") {
@@ -282,6 +283,7 @@ export function mountDashboard(root, ctx) {
   ov.hidden = true;
   document.body.appendChild(ov);
   let ovMode = null;
+  let refTab = "chips";
   function openOverlay(mode) { ovMode = mode; ov.hidden = false; document.body.classList.add("no-scroll"); renderOverlay(); }
   function closeOverlay() { ovMode = null; ov.hidden = true; if (!sheetOpen) document.body.classList.remove("no-scroll"); }
   function renderOverlay() {
@@ -298,6 +300,34 @@ export function mountDashboard(root, ctx) {
       ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Qui vous a éliminé ?</h2><button class="sh-close" data-a="close">Annuler</button></div>
         <p class="muted">Touchez le joueur qui vous a éliminé : cela confirme votre élimination.</p>
         ${others.map((p) => `<button class="pick" data-a="pick" data-id="${p.id}">${esc(p.nickname)}</button>`).join("") || `<p class="muted">Aucun autre joueur en jeu.</p>`}</div>`;
+      return;
+    }
+    if (ovMode === "ref") {
+      const CHIPS = [[5, "#e5483c", "Rouge"], [25, "#2fa75b", "Vert"], [100, "#1d1d22", "Noir"], [500, "#8a4fd6", "Violet"], [1000, "#f2c230", "Jaune"], [5000, "#8b5a2b", "Marron"]];
+      const HANDS = [
+        ["Quinte flush royale", "A♠ K♠ Q♠ J♠ 10♠", "10 à l’as, même couleur"],
+        ["Quinte flush", "9♥ 8♥ 7♥ 6♥ 5♥", "5 cartes qui se suivent, même couleur"],
+        ["Carré", "8♠ 8♥ 8♦ 8♣ K♠", "4 cartes de même valeur"],
+        ["Full", "K♠ K♥ K♦ 4♣ 4♠", "Un brelan + une paire"],
+        ["Couleur", "A♦ J♦ 8♦ 6♦ 3♦", "5 cartes de même couleur"],
+        ["Suite", "9♠ 8♥ 7♦ 6♣ 5♠", "5 cartes qui se suivent"],
+        ["Brelan", "7♠ 7♥ 7♦ K♣ 2♠", "3 cartes de même valeur"],
+        ["Double paire", "J♠ J♦ 4♥ 4♣ A♠", "Deux paires différentes"],
+        ["Paire", "10♠ 10♥ A♦ 7♣ 3♠", "2 cartes de même valeur"],
+        ["Carte haute", "A♠ J♥ 8♦ 6♣ 3♠", "Aucune combinaison"],
+      ];
+      const lvl = S.levels.find((l) => l.level >= t.current_level && !l.is_break);
+      const sbNow = lvl ? Number(lvl.small_blind) : 0;
+      const card = (c) => `<span class="${/[♥♦]/.test(c) ? "rd" : ""}">${c}</span>`;
+      const body = refTab === "chips"
+        ? `<div class="sh-card"><h3>Valeur des jetons</h3>
+            <p class="muted">Stack de départ : ${fmt(t.starting_stack)}. Les jetons plus petits que la petite blinde actuelle (${fmt(sbNow)}) sont grisés : ils sortent du jeu.</p>
+            ${CHIPS.map(([v, c, n]) => `<div class="chip-row${v < sbNow ? " out" : ""}"><i class="chip-dot" style="--c:${c}"></i><span class="cn">${n}</span><b>${fmt(v)}</b>${v < sbNow ? `<small>Retiré</small>` : ""}</div>`).join("")}</div>`
+        : `<div class="sh-card"><h3>Combinaisons</h3><p class="muted">De la plus forte à la plus faible.</p>
+            ${HANDS.map(([n, ex, d], i) => `<div class="hand-row"><span class="n">${i + 1}</span><div><b>${n}</b><small>${d}</small></div><span class="cards">${ex.split(" ").map(card).join("")}</span></div>`).join("")}</div>`;
+      ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Jetons et mains</h2><button class="sh-close" data-a="close">Fermer</button></div>
+        <div class="ref-tabs" role="tablist"><button type="button" role="tab" class="${refTab === "chips" ? "on" : ""}" data-a="reftab" data-tab="chips" aria-selected="${refTab === "chips"}">Jetons</button><button type="button" role="tab" class="${refTab === "hands" ? "on" : ""}" data-a="reftab" data-tab="hands" aria-selected="${refTab === "hands"}">Combinaisons</button></div>
+        ${body}</div>`;
       return;
     }
     if (ovMode === "settings") {
@@ -327,6 +357,7 @@ export function mountDashboard(root, ctx) {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
     if (b.dataset.a === "close") return closeOverlay();
+    if (b.dataset.a === "reftab") { refTab = b.dataset.tab; return renderOverlay(); }
     if (b.dataset.a === "avatar") {
       closeOverlay();
       const mine = S.players.find((p) => p.user_id === ctx.uid);
