@@ -372,8 +372,7 @@
 .sheet .ref-tabs button.on { background: var(--fill); color: var(--on-fill); font-weight: 600; }
 .chip-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--border); }
 .chip-row:first-of-type { border-top: 0; }
-.chip-row .cn { flex: 1; color: var(--fg-2); }
-.chip-row b { font: 600 1.25rem/1 var(--f-ui); font-variant-numeric: tabular-nums; color: var(--fg); }
+.chip-row b { flex: 1; font: 600 1.25rem/1 var(--f-ui); font-variant-numeric: tabular-nums; color: var(--fg); }
 .chip-row small { color: var(--fg-2); font-size: .75rem; }
 .chip-row.out { opacity: .4; filter: grayscale(.6); }
 .chip-dot { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--c); border: 4px dashed rgba(255,255,255,.85); box-shadow: inset 0 0 0 3px var(--c), 0 2px 6px rgba(0,0,0,.4); }
@@ -387,3 +386,18 @@
 .hand-row .cards span { background: #f4f1ea; color: #15151a; border-radius: 4px; padding: 3px 4px; }
 .hand-row .cards span.rd { color: #d3261b; }
 @media (max-width: 420px) { .hand-row .cards { font-size: .6875rem; gap: 2px; } .hand-row .cards span { padding: 2px 3px; } }
+
+/* ---------- création : jetons ---------- */
+.chip-cfg { display: grid; grid-template-columns: 56px 1fr 44px; gap: 8px; align-items: center; margin-bottom: 8px; }
+.chip-cfg input[type=color] { width: 56px; height: 48px; padding: 4px; border-radius: 12px; border: 1px solid var(--white-a20); background: rgba(255,255,255,.06); cursor: pointer; }
+.chip-cfg input[inputmode] { padding: 0 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+
+/* ---------- écran final simplifié ---------- */
+.tg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tg-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 14px 10px; border: 1px solid var(--border); border-radius: var(--r-box); background: rgba(255,255,255,.04); }
+.tg-e { font-size: 1.75rem; line-height: 1; }
+.tg-card b { font-weight: 600; color: var(--fg); }
+.tg-card small { color: var(--fg-2); font-size: .75rem; }
+.tg-w { margin-top: 4px; color: var(--accent-soft); font-weight: 500; font-size: .875rem; overflow-wrap: anywhere; }
+.f-hist .p { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.f-hist .p small { font-size: .75rem; }
