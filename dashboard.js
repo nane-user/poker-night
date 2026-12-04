@@ -110,32 +110,6 @@ export function mountDashboard(root, ctx) {
   sheet.hidden = true;
   document.body.appendChild(sheet);
 
-  /* ----- barre d'onglets (en bas) ----- */
-  document.body.classList.add("has-tabs");
-  const tabs = document.createElement("nav");
-  tabs.className = "tabbar";
-  tabs.setAttribute("aria-label", "Navigation");
-  document.body.appendChild(tabs);
-  const tabsHTML = (showStack) => [["home", "clock", "Tournoi"], ["rank", "trophy", "Classement"], showStack && ["stack", "stack", "Mon stack"], ["ref", "coins", "Jetons"], ["settings", "sliders", "Réglages"]]
-    .filter(Boolean).map(([k, ic, n]) => `<button type="button" data-t="${k}">${ico(ic, 22)}<span>${n}</span></button>`).join("");
-  const currentTab = () => (stackOpen ? "stack" : (ovMode === "rank" || ovMode === "ref" || ovMode === "settings") ? ovMode : "home");
-  function syncTabs() {
-    const k = currentTab();
-    tabs.querySelectorAll("[data-t]").forEach((b) => { const on = b.dataset.t === k; b.classList.toggle("on", on); b.setAttribute("aria-current", on ? "page" : "false"); });
-  }
-  function closeSheets() {
-    sheetOpen = false; sheet.hidden = true; stackOpen = false; stk.hidden = true; ovMode = null; ov.hidden = true;
-    document.body.classList.remove("no-scroll");
-    syncTabs();
-  }
-  tabs.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-t]");
-    if (!b || !S) return;
-    const k = b.dataset.t, was = currentTab();
-    closeSheets();
-    if (k === "home" || k === was) return;
-    if (k === "stack") openStack(); else openOverlay(k);
-  });
 
   const refresh = () => { if (ctx.refresh) ctx.refresh(); };
   async function act(btn, fn, okMsg) {
@@ -261,11 +235,11 @@ export function mountDashboard(root, ctx) {
 
     dash.innerHTML = `
       <header class="d-top">
+        ${me && me.status === "active" ? `<button class="d-elim" data-a="elim">Je suis éliminé</button>` : ""}
         <div class="d-id">
           <div class="d-name">${esc(t.name)}</div>
           <div class="d-state"><span class="d-status ${paused ? "paused" : "live"}" role="status"><i></i>${paused ? "En pause" : "En cours"}</span><span id="d-clock" class="d-clock"></span></div>
         </div>
-        ${me && me.status === "active" ? `<button class="d-elim" data-a="elim">Je suis éliminé</button>` : ""}
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
         <div class="d-level">${isBreak ? "Pause" : `Niveau ${playNo(levels, t.current_level)}`}</div>
@@ -284,10 +258,8 @@ export function mountDashboard(root, ctx) {
       </div>
       ${prizeHTML}
       <div class="d-break" id="d-break"></div>
-      ${bottom}`;
-    const showStack = !!(me && me.status === "active");
-    if (tabs.dataset.s !== String(showStack)) { tabs.dataset.s = String(showStack); tabs.innerHTML = tabsHTML(showStack); }
-    syncTabs();
+      ${bottom}
+      <div class="d-meta d-dock">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="ref" aria-label="Jetons et combinaisons">${ico("coins", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>`;
     tick();
   }
 
@@ -316,8 +288,8 @@ export function mountDashboard(root, ctx) {
   document.body.appendChild(ov);
   let ovMode = null;
   let refTab = "chips";
-  function openOverlay(mode) { ovMode = mode; ov.hidden = false; document.body.classList.add("no-scroll"); renderOverlay(); syncTabs(); }
-  function closeOverlay() { ovMode = null; ov.hidden = true; if (!sheetOpen) document.body.classList.remove("no-scroll"); syncTabs(); }
+  function openOverlay(mode) { ovMode = mode; ov.hidden = false; document.body.classList.add("no-scroll"); renderOverlay(); }
+  function closeOverlay() { ovMode = null; ov.hidden = true; if (!sheetOpen) document.body.classList.remove("no-scroll"); }
   function renderOverlay() {
     if (!S || !ovMode) return;
     const { tournament: t, players } = S;
@@ -463,7 +435,6 @@ async function openStack() {
     if (!me) return;
     stackOpen = true;
     stk.hidden = false;
-    syncTabs();
     document.body.classList.add("no-scroll");
     stk.innerHTML = `<div class="sh-in">
       <div class="sh-top"><h2>Mon stack</h2><button class="sh-close" data-a="sclose">Fermer</button></div>
@@ -510,7 +481,7 @@ async function openStack() {
     if (!b || !S) return;
     const a = b.dataset.a;
     if (a === "sclose") {
-      stackOpen = false; stk.hidden = true; syncTabs();
+      stackOpen = false; stk.hidden = true;
       if (!sheetOpen && !ovMode) document.body.classList.remove("no-scroll");
       return;
     }
@@ -695,8 +666,6 @@ async function openStack() {
       sheet.remove();
       ov.remove();
       stk.remove();
-      tabs.remove();
-      document.body.classList.remove("has-tabs");
       root.innerHTML = "";
     },
   };
