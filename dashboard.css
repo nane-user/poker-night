@@ -328,13 +328,13 @@
 
 /* ---------- téléphone en PAYSAGE : chrono + blindes au centre, infos et actions sur les côtés ---------- */
 @media (orientation: landscape) and (max-height: 560px) {
-  .dash { max-width: none; grid-template-columns: minmax(130px, .8fr) minmax(0, 2.4fr) minmax(130px, .8fr); grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 10px 22px; padding: 8px 22px 10px; }
+  .dash { max-width: none; grid-template-columns: minmax(130px, .8fr) minmax(0, 2.4fr) minmax(130px, .8fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px 22px; padding: 8px 22px 10px; }
   .d-top { grid-column: 1 / -1; grid-row: 1; gap: 12px; }
   .d-break { display: none; }
   .d-name { font-size: 1.05rem; }
   .d-state { margin-top: 2px; }
   /* centre */
-  .d-center { grid-column: 2; grid-row: 2 / 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 3dvh, 14px); }
+  .d-center { grid-column: 2; grid-row: 2 / 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 3dvh, 14px); }
   .d-level { order: 1; font-size: .8125rem; }
   .d-level::before, .d-level::after { width: 24px; }
   .d-clockwrap { order: 2; width: auto; }
@@ -356,28 +356,24 @@
   .d-stats > div + div { border: 0; }
   .d-stats b, .d-stats b.d-dur { font-size: .9375rem; font-weight: 500; color: var(--fg-2); }
   .d-stats small { font-size: .75rem; }
-  .d-prize { grid-column: 1; grid-row: 4; align-self: end; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 4px 2px; border: 0; background: none; font-size: .6875rem; opacity: .8; }
+  .d-prize { grid-column: 1; grid-row: 3; align-self: end; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 4px 2px; border: 0; background: none; font-size: .6875rem; opacity: .8; }
   .d-prize .pp { font-size: .8125rem; }
   /* côté droit : actions */
-  .d-dock { grid-column: 3; grid-row: 4; justify-self: end; align-self: end; }
   .d-bottom { grid-column: 3; }
   .d-bottom.admin { grid-row: 2; grid-template-columns: 1fr; align-self: start; gap: 8px; }
   .d-bottom:not(.admin) { grid-row: 3; align-self: end; }
   .d-btn { min-height: 42px; flex-direction: row; gap: 8px; padding: 6px 8px; }
-  .d-elim { min-height: 36px; padding: 0 12px; font-size: .8125rem; border-radius: 12px; }
+  .d-bottom .d-elim { min-height: 34px; padding: 0 16px; font-size: .8125rem; }
   .d-out, .d-wait { padding: 8px; font-size: .8125rem; }
   .d-bottom.spec { grid-template-columns: 1fr; }
 }
 }
 
-/* ---------- bouton « éliminé » dans l'en-tête ---------- */
-.d-top .d-elim { width: auto; flex: none; min-height: 36px; padding: 0 14px; font-size: .8125rem; border-radius: 12px; box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 4px 14px rgba(255,59,48,.25); }
+/* ---------- bouton « éliminé » : petit, en bas ---------- */
+.d-bottom:not(.admin):not(.spec) { justify-content: center; }
+.d-bottom .d-elim { width: auto; min-height: 40px; padding: 0 26px; font-size: .875rem; border-radius: 12px; box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 4px 14px rgba(255,59,48,.25); }
 .d-top .d-id { min-width: 0; flex: 1; }
 .d-top .d-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* ---------- boutons rapides en bas à droite ---------- */
-.d-dock { justify-content: flex-end; }
-.d-top { justify-content: flex-start; }
 
 /* ---------- salon : arrivée d'un joueur ---------- */
 .players li.pop .avatar { animation: av-pop .75s cubic-bezier(.34, 1.56, .64, 1) both; }
