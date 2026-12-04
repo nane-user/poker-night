@@ -303,7 +303,9 @@ export function mountDashboard(root, ctx) {
       return;
     }
     if (ovMode === "ref") {
-      const CHIPS = [[5, "#e5483c", "Rouge"], [25, "#2fa75b", "Vert"], [100, "#1d1d22", "Noir"], [500, "#8a4fd6", "Violet"], [1000, "#f2c230", "Jaune"], [5000, "#8b5a2b", "Marron"]];
+      const DEF_CHIPS = [[5, "#e5483c"], [25, "#2fa75b"], [100, "#1d1d22"], [500, "#8a4fd6"], [1000, "#f2c230"], [5000, "#8b5a2b"]];
+      const fromDb = Array.isArray(t.chips) ? t.chips.map((c) => [Number(c.v), /^#[0-9a-f]{6}$/i.test(c.c) ? c.c : "#888888"]).filter(([v]) => v > 0) : [];
+      const CHIPS = (fromDb.length ? fromDb : DEF_CHIPS).sort((x, y) => x[0] - y[0]);
       const HANDS = [
         ["Quinte flush royale", "A♠ K♠ Q♠ J♠ 10♠", "10 à l’as, même couleur"],
         ["Quinte flush", "9♥ 8♥ 7♥ 6♥ 5♥", "5 cartes qui se suivent, même couleur"],
@@ -322,7 +324,7 @@ export function mountDashboard(root, ctx) {
       const body = refTab === "chips"
         ? `<div class="sh-card"><h3>Valeur des jetons</h3>
             <p class="muted">Stack de départ : ${fmt(t.starting_stack)}. Les jetons plus petits que la petite blinde actuelle (${fmt(sbNow)}) sont grisés : ils sortent du jeu.</p>
-            ${CHIPS.map(([v, c, n]) => `<div class="chip-row${v < sbNow ? " out" : ""}"><i class="chip-dot" style="--c:${c}"></i><span class="cn">${n}</span><b>${fmt(v)}</b>${v < sbNow ? `<small>Retiré</small>` : ""}</div>`).join("")}</div>`
+            ${CHIPS.map(([v, c]) => `<div class="chip-row${v < sbNow ? " out" : ""}"><i class="chip-dot" style="--c:${c}"></i><b>${fmt(v)}</b>${v < sbNow ? `<small>Retiré</small>` : ""}</div>`).join("")}</div>`
         : `<div class="sh-card"><h3>Combinaisons</h3><p class="muted">De la plus forte à la plus faible.</p>
             ${HANDS.map(([n, ex, d], i) => `<div class="hand-row"><span class="n">${i + 1}</span><div><b>${n}</b><small>${d}</small></div><span class="cards">${ex.split(" ").map(card).join("")}</span></div>`).join("")}</div>`;
       ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Jetons et mains</h2><button class="sh-close" data-a="close">Fermer</button></div>
@@ -735,31 +737,18 @@ export function renderFinal(root, { tournament: t, players, levels }, _ctx, even
   const troOf = {};
   trophies.forEach((tr) => tr.ids.forEach((id) => { troOf[id] = (troOf[id] || "") + tr.e; }));
 
+  const tableRows = sorted.map((p, i) => `<li class="${i === 0 ? "first" : ""}"><span class="n">${placeOf(p, i)}</span><span class="p">${esc(withAv(p))}</span>${hasPrize ? `<b class="g">${prizeOf(p, i) > 0 ? money(prizeOf(p, i)) : "—"}</b>` : ""}</li>`).join("");
+  const trophyGrid = trophies.map((tr) => `<div class="tg-card"><span class="tg-e">${tr.e}</span><b>${esc(tr.name)}</b><small>${esc(tr.desc)}</small><span class="tg-w">${tr.ids.map((id) => esc(nameOf(id))).join(", ")}</span></div>`).join("");
+  const elimList = history.map((p) => `<li><span class="p">${esc(withAv(p))}<small class="d">${p.eliminated_by ? `éliminé par ${esc(nameOf(p.eliminated_by))}` : "éliminé"}</small></span><span class="d">${esc(lvlOf(p))}${lvlOf(p) ? " · " : ""}${hhmm(p.eliminated_at)}</span></li>`).join("");
+
   root.innerHTML = `<section class="final">
     <div class="f-trophy" aria-hidden="true">${ico("trophy", 44)}</div>
     <div class="f-label">Félicitations</div>
     <div class="f-winner">${winner ? esc(withAv(winner)) : "—"}</div>
     ${ornament()}
-    <div class="f-sub">Vainqueur de ${esc(t.name)}${winGain > 0 ? ` · <b class="g">${money(winGain)}</b>` : ""}</div>
-    ${podium.length ? `<div class="f-card"><h3>Gains</h3><ol class="f-rank">
-      ${podium.map(({ place, p, pc, amount }) => `<li class="${place === 1 ? "first" : ""}"><span class="n">${place}</span><span class="p">${esc(withAv(p))}</span><span class="d">${pc} %</span><b class="g">${money(amount)}</b></li>`).join("")}
-    </ol></div>` : ""}
-    ${hasPrize ? `<div class="f-card"><h3>Récapitulatif du prizepool</h3>
-      <div class="f-line"><span>Buy-in</span><b>${money(t.buy_in)}</b></div>
-      <div class="f-line"><span>Joueurs</span><b>${players.length}</b></div>
-      <div class="f-line"><span>Recaves</span><b>${rebuys}</b></div>
-      <div class="f-line tot"><span>Prizepool total</span><b class="g">${money(pool)}</b></div>
-    </div>` : ""}
-    <div class="f-card"><h3>Classement final</h3><ol class="f-rank">
-      ${sorted.map((p, i) => `<li class="${i === 0 ? "first" : ""}"><span class="n">${placeOf(p, i)}</span><span class="p">${esc(withAv(p))}<span class="tro">${troOf[p.id] || ""}</span></span><span class="d">${esc([i === 0 ? "" : lvlOf(p), rb(p)].filter(Boolean).join(" · "))}</span>${prizeOf(p, i) > 0 ? `<b class="g">${money(prizeOf(p, i))}</b>` : ""}</li>`).join("")}
-    </ol></div>
-    ${trophies.length ? `<div class="f-card"><h3>Trophées</h3>
-      ${trophies.map((tr) => `<div class="tr"><span class="te">${tr.e}</span><div><b>${esc(tr.name)}</b><small>${esc(tr.desc)}</small></div><span class="tw">${tr.ids.map((id) => esc(nameOf(id))).join(", ")}</span></div>`).join("")}
-    </div>` : ""}
-    <div class="f-card"><h3>Ordre des éliminations</h3><ol class="f-hist">
-      ${history.map((p) => `<li><span class="p">${esc(withAv(p))}${p.eliminated_by ? ` <small class="d">par ${esc(nameOf(p.eliminated_by))}</small>` : ""}</span><span class="d">${esc(lvlOf(p))} · ${hhmm(p.eliminated_at)}</span></li>`).join("") || `<li class="d">Aucune élimination enregistrée.</li>`}
-    </ol></div>
-    ${when ? `<p class="f-sub">Classement enregistré le ${esc(when)}</p>` : ""}
+    <div class="f-card"><h3>Classement${hasPrize ? " et gains" : ""}</h3><ol class="f-rank">${tableRows}</ol></div>
+    ${trophies.length ? `<div class="f-card"><h3>Trophées</h3><div class="tg-grid">${trophyGrid}</div></div>` : ""}
+    <div class="f-card"><h3>Éliminations</h3><ol class="f-hist">${elimList || `<li class="d">Aucune élimination enregistrée.</li>`}</ol></div>
     <a class="btn big" href="#/">Retour à l’accueil</a>
   </section>`;
 }
