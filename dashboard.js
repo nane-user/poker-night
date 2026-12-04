@@ -249,6 +249,7 @@ export function mountDashboard(root, ctx) {
         </div>
         ${blinds}
         <div class="d-next">${nextHTML}</div>
+        ${me && me.status === "active" ? `<button class="d-mystack" data-a="stack" aria-label="Mon stack"><small>Mon stack</small><b id="d-mystack">—</b></button>` : ""}
       </div>
       <div class="d-stats">
         <div><b>${active}</b><small>En jeu</small></div>
@@ -380,7 +381,28 @@ export function mountDashboard(root, ctx) {
   stk.className = "sheet";
   stk.hidden = true;
   document.body.appendChild(stk);
-  let myChips = null, stackOpen = false, dragging = false;
+  let myChips = null, stackOpen = false, dragging = false, stackLoaded = false;
+  // Stack perso affiché en permanence sur le dashboard (jetons / BB actuels)
+  function paintMyStack() {
+    const el = dash.querySelector("#d-mystack");
+    if (!el || !S) return;
+    if (myChips === null) { el.textContent = "—"; return; }
+    const cur = byLevel(S.levels, S.tournament.current_level);
+    const up = S.levels.filter((l) => l.level > S.tournament.current_level && !l.is_break);
+    const lv = cur && !cur.is_break ? cur : up[0];
+    el.textContent = `${fmt(myChips)}${lv ? ` · ${fmtBB(myChips / lv.big_blind)} BB` : ""}`;
+  }
+  async function loadMyStack() {
+    const me = S && S.players.find((p) => p.user_id === ctx.uid);
+    if (!me || stackLoaded) return;
+    stackLoaded = true;
+    try {
+      const { data, error } = await sb.from("player_stacks").select("chips").eq("player_id", me.id).maybeSingle();
+      if (error) throw error;
+      myChips = data ? Number(data.chips) : null;
+    } catch (ex) { stackLoaded = false; }
+    paintMyStack();
+  }
   const NICE = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000];
   const fmtBB = (v) => v.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
   // Total des jetons en jeu : borne haute réaliste de la barre à glisser
@@ -459,7 +481,7 @@ async function openStack() {
       if (error) throw error;
       myChips = data ? Number(data.chips) : null;
     } catch (ex) { toast(friendly(ex)); }
-    refreshStack();
+    refreshStack(); paintMyStack();
   }
   // Barre à glisser : affichage en direct pendant le glissement, enregistrement au relâchement
   stk.addEventListener("input", (e) => {
@@ -471,7 +493,7 @@ async function openStack() {
     try {
       myChips = Number(await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: Number(e.target.value) }));
     } catch (ex) { toast(friendly(ex)); }
-    refreshStack();
+    refreshStack(); paintMyStack();
   });
   stk.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]");
@@ -642,6 +664,8 @@ async function openStack() {
       if (sheetOpen && !editing) renderSheet();
       if (ovMode) renderOverlay();
       refreshStack();
+      loadMyStack();
+      paintMyStack();
     },
     destroy() {
       clearInterval(ticker); clearInterval(resync); clearTimeout(confirmTimer); releaseAwake();
