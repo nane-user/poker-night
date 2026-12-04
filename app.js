@@ -48,12 +48,6 @@ document.addEventListener("input", (e) => { if (e.target.id === "tbl-size") tabl
 document.addEventListener("click", async (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) { await copy(c.dataset.copy); toast("Copié !"); return; }
-  const av = e.target.closest("[data-avatar]");
-  if (av && curState) {
-    const mine = curState.players.find((p) => p.user_id === curCtx.uid);
-    if (mine) openAvatarPicker({ tid: curState.tournament.id, players: curState.players, me: mine });
-    return;
-  }
   const aj = e.target.closest("[data-adminjoin]");
   if (aj && curCtx) {
     const nick = (prompt("Votre pseudo de joueur (2 à 20 caractères) :") || "").trim();
@@ -570,7 +564,6 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
       ${Number(t.buy_in) > 0 ? `<span class="chip">Buy-in ${Number(t.buy_in).toLocaleString("fr-FR")} €</span>` : ""}
     </div>
     ${notice}
-    ${avatarCard(players, uid)}
     <div class="card">
       <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
       ${players.length ? `<ul class="players">${players.map((p) => `<li class="${isPop(p) ? "pop" : ""}">
@@ -623,15 +616,7 @@ async function showQr(link, code) {
   if (box) box.innerHTML = svg || `<p class="qr-err">QR code indisponible. Utilisez le code ou le lien.</p>`;
 }
 
-/* ---------- avatar : carte du salon + ouverture unique de la grille de choix ---------- */
-function avatarCard(players, uid) {
-  const me = players.find((p) => p.user_id === uid);
-  if (!me) return "";
-  const a = avatarOf(me);
-  return `<div class="card avcard"><span class="bigav">${a ? a.e : ico("smile", 28)}</span>
-    <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
-    <button class="btn small" data-avatar="1">${ico("smile", 18)}${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
-}
+/* ---------- avatar : ouverture unique de la grille de choix (1re arrivée) ---------- */
 function maybePromptAvatar(state, ctx) {
   const me = state.players.find((p) => p.user_id === ctx.uid);
   if (!me || me.avatar || state.tournament.status === "finished" || avatarPrompted.has(me.id)) return;
