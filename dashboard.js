@@ -1,5 +1,5 @@
 import { sb, rpc, friendly, syncClock, serverNow, parseTs } from "./api.js";
-import { keepAwake } from "./wake.js";
+import { keepAwake, awakeEnabled, setAwakeEnabled } from "./wake.js";
 import { openAvatarPicker } from "./avatar-picker.js";
 import { withAv, avEmoji, avatarOf } from "./avatars.js";
 import { themeButtons } from "./themes.js";
@@ -350,7 +350,9 @@ export function mountDashboard(root, ctx) {
       ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Paramètres</h2><button class="sh-close" data-a="close">Fermer</button></div>
         ${me ? `<div class="sh-card"><h3>Avatar</h3><p class="muted">${av ? `Actuel : ${av.e} ${esc(av.n)}` : "Aucun avatar choisi pour le moment."}</p>
           <button class="wide" data-a="avatar">${ico("smile", 18)}${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>` : ""}
-        <div class="sh-card"><h3>Thème</h3>${themeButtons()}<p class="muted">Le thème est propre à votre appareil.</p></div></div>`;
+        <div class="sh-card"><h3>Thème</h3>${themeButtons()}<p class="muted">Le thème est propre à votre appareil.</p></div>
+        <div class="sh-card"><h3>Affichage</h3><label class="switch-row"><input type="checkbox" id="set-awake" ${awakeEnabled() ? "checked" : ""}><span>Écran toujours allumé</span></label>
+          <p class="muted">Empêche la mise en veille de l’écran pendant le tournoi. Propre à votre appareil ; peut accélérer la consommation de batterie.</p></div></div>`;
       return;
     }
     const playersCard = `<div class="sh-card"><h3>En jeu (${st.active.length})</h3>
@@ -368,6 +370,11 @@ export function mountDashboard(root, ctx) {
       ${playersCard}${prizeCardHTML}${mySeatHTML}${planHTML}</div>`;
     return;
   }
+  ov.addEventListener("change", (e) => {
+    if (e.target.id !== "set-awake") return;
+    setAwakeEnabled(e.target.checked);
+    releaseAwake.sync();
+  });
   ov.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
