@@ -417,3 +417,12 @@
 .tg-w { margin-top: 4px; color: var(--accent-soft); font-weight: 500; font-size: .875rem; overflow-wrap: anywhere; }
 .f-hist .p { display: flex; flex-direction: column; gap: 2px; white-space: normal; }
 .f-hist .p small { font-size: .75rem; }
+
+/* ---------- stack personnel visible sur le dashboard ---------- */
+.d-mystack {
+  display: inline-flex; align-items: baseline; justify-content: center; gap: 8px; margin: 8px auto 0; padding: 6px 14px;
+  border: 1px solid var(--white-a20); border-radius: 999px; background: rgba(255,255,255,.06); color: var(--fg);
+  font: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.d-mystack small { color: var(--fg-2); font-size: .75rem; font-weight: 500; }
+.d-mystack b { font: 600 1rem/1.2 var(--f-ui); font-variant-numeric: tabular-nums; }
