@@ -161,8 +161,11 @@ function viewHome() {
 const DEFAULT_ROWS = [[10, 20], [20, 40], [30, 60], [40, 80], [50, 100], [75, 150], [100, 200],
   [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [800, 1600]];
 
+const DEFAULT_CHIPS = [[5, "#e5483c"], [25, "#2fa75b"], [100, "#1d1d22"], [500, "#8a4fd6"], [1000, "#f2c230"], [5000, "#8b5a2b"]];
+
 function viewCreate() {
   let rows = DEFAULT_ROWS.map(([s, b]) => ({ sb: s, bb: b, ante: 0 }));
+  let chips = DEFAULT_CHIPS.map(([v, c]) => ({ v, c }));
   app.innerHTML = `<section class="screen">
     <header class="top"><a class="back" href="#/" aria-label="Retour">${ico("chevron-left", 22)}</a><h1>Nouveau tournoi</h1></header>
     <form id="f" class="stack" novalidate>
@@ -194,6 +197,13 @@ function viewCreate() {
         <div id="rows"></div>
         <button type="button" class="btn small" id="addRow">${ico("plus", 18)}Ajouter un niveau</button>
         <p class="hint">Les antes sont à 0 par défaut : saisissez-les si vous en utilisez.</p>
+      </div>
+
+      <div class="card form-card">
+        <h2>Jetons</h2>
+        <div id="chips"></div>
+        <button type="button" class="btn small" id="addChip">${ico("plus", 18)}Ajouter un jeton</button>
+        <p class="hint">Coupures et couleurs de vos jetons : elles s’affichent dans l’onglet « Jetons » du tournoi.</p>
       </div>
 
       <div class="card form-card">
@@ -256,6 +266,28 @@ function viewCreate() {
     rows.push({ sb: Number(l.sb) * 2 || 50, bb: Number(l.bb) * 2 || 100, ante: l.ante });
     renderRows();
   });
+  const renderChips = () => {
+    $("#chips").innerHTML = chips.map((c, i) => `<div class="chip-cfg">
+        <input type="color" data-ci="${i}" data-ck="c" value="${esc(c.c)}" aria-label="Couleur du jeton ${i + 1}">
+        <input inputmode="numeric" data-ci="${i}" data-ck="v" value="${esc(c.v)}" aria-label="Valeur du jeton ${i + 1}">
+        <button type="button" class="icon" data-cdel="${i}" aria-label="Supprimer le jeton ${i + 1}">${ico("x", 18)}</button>
+      </div>`).join("");
+  };
+  renderChips();
+  $("#chips").addEventListener("input", (e) => {
+    const i = e.target.dataset.ci;
+    if (i !== undefined) chips[i][e.target.dataset.ck] = e.target.value;
+  });
+  $("#chips").addEventListener("click", (e) => {
+    const d = e.target.closest("[data-cdel]");
+    if (d && chips.length > 1) { chips.splice(Number(d.dataset.cdel), 1); renderChips(); }
+  });
+  $("#addChip").addEventListener("click", () => {
+    if (chips.length >= 10) return;
+    const m = Math.max(0, ...chips.map((c) => Number(c.v) || 0));
+    chips.push({ v: m ? m * 2 : 5, c: "#3395ff" });
+    renderChips();
+  });
   $("#rebuy").addEventListener("change", (e) => { $("#rebBox").hidden = !e.target.checked; });
   const syncPz = () => {
     $("#pzBox").hidden = !(Number($("#buyin").value.replace(",", ".")) > 0);
@@ -303,6 +335,10 @@ function viewCreate() {
         return fail(`Niveau ${i + 1} : la grosse blinde doit être supérieure ou égale à la petite, et l’ante positive ou nulle.`);
     }
 
+    const chipsOut = chips.map((c) => ({ v: Number(c.v), c: String(c.c) })).sort((x, y) => x.v - y.v);
+    if (chipsOut.some((c) => !isInt(c.v) || c.v <= 0)) return fail("La valeur de chaque jeton doit être un entier positif.");
+    if (new Set(chipsOut.map((c) => c.v)).size !== chipsOut.length) return fail("Deux jetons ont la même valeur.");
+
     const levels = [], playIdx = [];
     rows.forEach((r, i) => {
       levels.push({ small_blind: Number(r.sb), big_blind: Number(r.bb), ante: Number(r.ante || 0), duration_min: dur });
@@ -335,6 +371,8 @@ function viewCreate() {
         try { await rpc("admin_set_rebuy_limit", { p_tid: res.tournament_id, p_max: rebMax }); }
         catch { /* migration SQL de l’étape 5 non appliquée */ }
       }
+      try { await rpc("admin_set_chips", { p_tid: res.tournament_id, p_chips: chipsOut }); }
+      catch { /* migration SQL des jetons non appliquée : liste par défaut */ }
       saveEntry(res.code, { tid: res.tournament_id, secret: res.admin_secret });
       location.hash = `#/created/${res.code}`;
     } catch (ex) {
