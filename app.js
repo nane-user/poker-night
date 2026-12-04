@@ -532,7 +532,21 @@ async function viewLobby(code) {
   }
 }
 
+const lobbySeen = { tid: null, av: new Map(), pop: new Map() };
 function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
+  // Animation d'arrivée : un joueur nouveau (ou son nouvel avatar) rebondit pendant ~1 s
+  const now = Date.now();
+  if (lobbySeen.tid !== t.id) {
+    lobbySeen.tid = t.id;
+    lobbySeen.av = new Map(players.map((p) => [p.id, p.avatar || null]));
+    lobbySeen.pop = new Map();
+  } else {
+    players.forEach((p) => {
+      if (!lobbySeen.av.has(p.id) || lobbySeen.av.get(p.id) !== (p.avatar || null)) lobbySeen.pop.set(p.id, now + 1200);
+      lobbySeen.av.set(p.id, p.avatar || null);
+    });
+  }
+  const isPop = (p) => (lobbySeen.pop.get(p.id) || 0) > now;
   const status = { registration: "Inscriptions ouvertes", running: "En cours", paused: "En pause", finished: "Terminé" }[t.status];
   const entry = getEntry(code);
   const notice = t.status === "registration" ? "" :
@@ -559,7 +573,7 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
     ${avatarCard(players, uid)}
     <div class="card">
       <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
-      ${players.length ? `<ul class="players">${players.map((p) => `<li>
+      ${players.length ? `<ul class="players">${players.map((p) => `<li class="${isPop(p) ? "pop" : ""}">
           <span class="avatar">${esc(avEmoji(p) || [...p.nickname][0].toUpperCase())}</span>
           <span class="pname">${esc(p.nickname)}</span>
           ${p.user_id === uid ? `<span class="badge">Vous</span>` : ""}
