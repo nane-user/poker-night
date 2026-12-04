@@ -110,6 +110,33 @@ export function mountDashboard(root, ctx) {
   sheet.hidden = true;
   document.body.appendChild(sheet);
 
+  /* ----- barre d'onglets (en bas) ----- */
+  document.body.classList.add("has-tabs");
+  const tabs = document.createElement("nav");
+  tabs.className = "tabbar";
+  tabs.setAttribute("aria-label", "Navigation");
+  document.body.appendChild(tabs);
+  const tabsHTML = (showStack) => [["home", "clock", "Tournoi"], ["rank", "trophy", "Classement"], showStack && ["stack", "stack", "Mon stack"], ["ref", "coins", "Jetons"], ["settings", "sliders", "Réglages"]]
+    .filter(Boolean).map(([k, ic, n]) => `<button type="button" data-t="${k}">${ico(ic, 22)}<span>${n}</span></button>`).join("");
+  const currentTab = () => (stackOpen ? "stack" : (ovMode === "rank" || ovMode === "ref" || ovMode === "settings") ? ovMode : "home");
+  function syncTabs() {
+    const k = currentTab();
+    tabs.querySelectorAll("[data-t]").forEach((b) => { const on = b.dataset.t === k; b.classList.toggle("on", on); b.setAttribute("aria-current", on ? "page" : "false"); });
+  }
+  function closeSheets() {
+    sheetOpen = false; sheet.hidden = true; stackOpen = false; stk.hidden = true; ovMode = null; ov.hidden = true;
+    document.body.classList.remove("no-scroll");
+    syncTabs();
+  }
+  tabs.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-t]");
+    if (!b || !S) return;
+    const k = b.dataset.t, was = currentTab();
+    closeSheets();
+    if (k === "home" || k === was) return;
+    if (k === "stack") openStack(); else openOverlay(k);
+  });
+
   const refresh = () => { if (ctx.refresh) ctx.refresh(); };
   async function act(btn, fn, okMsg) {
     if (btn) btn.disabled = true;
@@ -153,7 +180,9 @@ export function mountDashboard(root, ctx) {
     const el = dash.querySelector("#d-timer");
     if (el) {
       el.textContent = synced || !running ? fmtTime(rem) : "--:--";
+      el.classList.toggle("warn", running && rem >= 60000 && rem < 120000);
       el.classList.toggle("low", running && rem < 60000);
+      el.classList.toggle("crit", running && rem < 10000);
     }
     const pg = dash.querySelector("#d-prog");
     if (pg) {
@@ -220,7 +249,7 @@ export function mountDashboard(root, ctx) {
         const mine = standings(players).out.find((o) => o.p.id === me.id);
         playerBar = `<footer class="d-bottom spec"><div class="d-out">${ico("eye", 20)}Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}${t.rebuys_allowed && !canRebuyFor(t, me) ? " · recaves terminées" : ""}</div>${canRebuyFor(t, me) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
       } else
-        playerBar = `<footer class="d-bottom"><button class="d-elim" data-a="elim">Je suis éliminé</button></footer>`;
+        playerBar = "";
     }
     // Barre administrateur (en plus de la barre joueur si l'admin participe)
     const adminBar = ctx.isAdmin ? `<footer class="d-bottom admin">
@@ -236,7 +265,7 @@ export function mountDashboard(root, ctx) {
           <div class="d-name">${esc(t.name)}</div>
           <div class="d-state"><span class="d-status ${paused ? "paused" : "live"}" role="status"><i></i>${paused ? "En pause" : "En cours"}</span><span id="d-clock" class="d-clock"></span></div>
         </div>
-        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="ref" aria-label="Jetons et combinaisons">${ico("coins", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>
+        ${me && me.status === "active" ? `<button class="d-elim" data-a="elim">Je suis éliminé</button>` : ""}
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
         <div class="d-level">${isBreak ? "Pause" : `Niveau ${playNo(levels, t.current_level)}`}</div>
@@ -256,6 +285,9 @@ export function mountDashboard(root, ctx) {
       ${prizeHTML}
       <div class="d-break" id="d-break"></div>
       ${bottom}`;
+    const showStack = !!(me && me.status === "active");
+    if (tabs.dataset.s !== String(showStack)) { tabs.dataset.s = String(showStack); tabs.innerHTML = tabsHTML(showStack); }
+    syncTabs();
     tick();
   }
 
@@ -284,8 +316,8 @@ export function mountDashboard(root, ctx) {
   document.body.appendChild(ov);
   let ovMode = null;
   let refTab = "chips";
-  function openOverlay(mode) { ovMode = mode; ov.hidden = false; document.body.classList.add("no-scroll"); renderOverlay(); }
-  function closeOverlay() { ovMode = null; ov.hidden = true; if (!sheetOpen) document.body.classList.remove("no-scroll"); }
+  function openOverlay(mode) { ovMode = mode; ov.hidden = false; document.body.classList.add("no-scroll"); renderOverlay(); syncTabs(); }
+  function closeOverlay() { ovMode = null; ov.hidden = true; if (!sheetOpen) document.body.classList.remove("no-scroll"); syncTabs(); }
   function renderOverlay() {
     if (!S || !ovMode) return;
     const { tournament: t, players } = S;
@@ -431,6 +463,7 @@ async function openStack() {
     if (!me) return;
     stackOpen = true;
     stk.hidden = false;
+    syncTabs();
     document.body.classList.add("no-scroll");
     stk.innerHTML = `<div class="sh-in">
       <div class="sh-top"><h2>Mon stack</h2><button class="sh-close" data-a="sclose">Fermer</button></div>
@@ -450,7 +483,6 @@ async function openStack() {
           <div class="st-scale"><span>0</span><span>Faites glisser pour ajuster</span><span id="st-max"></span></div></div>
         <label class="st-lab">Ou saisissez un montant<input id="st-amt" inputmode="numeric" placeholder="Ex. : 500"></label>
         <div class="st-btns"><button data-a="sminus">− Retirer</button><button data-a="sset">Définir</button><button data-a="splus">+ Ajouter</button></div>
-        <button class="wide" data-a="sinit">Utiliser le stack initial (${fmt(S.tournament.starting_stack)})</button>
         <p class="muted">Compteur personnel : vous seul le voyez. Il n’influence ni les éliminations, ni le classement, ni le nombre de joueurs restants.</p>
       </div></div>`;
     refreshStack();
@@ -478,7 +510,7 @@ async function openStack() {
     if (!b || !S) return;
     const a = b.dataset.a;
     if (a === "sclose") {
-      stackOpen = false; stk.hidden = true;
+      stackOpen = false; stk.hidden = true; syncTabs();
       if (!sheetOpen && !ovMode) document.body.classList.remove("no-scroll");
       return;
     }
@@ -486,8 +518,7 @@ async function openStack() {
     const amtOk = Number.isInteger(amt) && amt >= 0;
     try {
       let r;
-      if (a === "sinit") r = await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: Number(S.tournament.starting_stack) });
-      else if (a === "sset") { if (!amtOk) return toast("Saisissez un montant entier."); r = await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: amt }); }
+      if (a === "sset") { if (!amtOk) return toast("Saisissez un montant entier."); r = await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: amt }); }
       else if (a === "splus" || a === "sminus") {
         if (!amtOk || amt === 0) return toast("Saisissez un montant entier.");
         r = await rpc("adjust_my_stack", { p_tid: ctx.tid, p_delta: a === "splus" ? amt : -amt });
@@ -664,6 +695,8 @@ async function openStack() {
       sheet.remove();
       ov.remove();
       stk.remove();
+      tabs.remove();
+      document.body.classList.remove("has-tabs");
       root.innerHTML = "";
     },
   };
