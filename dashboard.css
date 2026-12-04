@@ -450,3 +450,16 @@
 .clockbar .ck-act { display: flex; gap: 8px; }
 .clockbar .ck-b { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.4); background: rgba(0,0,0,.25); color: #fff; font: 600 .875rem var(--f-ui); cursor: pointer; }
 .clockbar .ck-b.ok { background: #fff; color: #111; }
+
+/* ---------- annonce d'élimination plein écran ---------- */
+.elim-ann {
+  position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  padding: 24px; text-align: center; color: #fff; background: rgba(8,8,12,.92); backdrop-filter: blur(10px); cursor: pointer;
+  animation: ea-in .25s var(--ease, ease-out);
+}
+.elim-ann[hidden] { display: none; }
+.elim-ann .ea-skull { font-size: clamp(5rem, 22vw, 9rem); line-height: 1; animation: ea-pop .5s var(--ease, ease-out); }
+.elim-ann .ea-t { font: 500 clamp(1.5rem, 6vw, 2.5rem)/1.25 var(--f-ui); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.elim-ann .ea-t b { font-weight: 700; }
+@keyframes ea-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ea-pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
