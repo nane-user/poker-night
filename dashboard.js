@@ -398,6 +398,39 @@ export function mountDashboard(root, ctx) {
     }
   });
 
+  /* ----- annonce plein écran d'une élimination (tous les appareils, quelques secondes) ----- */
+  const ann = document.createElement("div");
+  ann.className = "elim-ann";
+  ann.hidden = true;
+  document.body.appendChild(ann);
+  const annSeen = new Set(), annQueue = [];
+  let annSeeded = false, annTimer = null;
+  function showNextAnn() {
+    if (annTimer || !annQueue.length) return;
+    const { victim, killer } = annQueue.shift();
+    ann.innerHTML = `<div class="ea-skull">💀</div><div class="ea-t"><b>${esc(victim)}</b> éliminé(e)${killer ? ` par <b>${esc(killer)}</b>` : ""}</div>`;
+    ann.hidden = false;
+    annTimer = setTimeout(hideAnn, 4000);
+  }
+  function hideAnn() {
+    clearTimeout(annTimer); annTimer = null; ann.hidden = true;
+    setTimeout(showNextAnn, 250);
+  }
+  ann.addEventListener("click", hideAnn);
+  function checkEliminations() {
+    const out = S.players.filter((p) => p.status === "eliminated" && p.eliminated_at);
+    for (const p of out) {
+      const key = p.id + "|" + p.eliminated_at;
+      if (annSeen.has(key)) continue;
+      annSeen.add(key);
+      if (!annSeeded) continue; // premier chargement : on mémorise sans rejouer l'historique
+      const k = p.eliminated_by ? S.players.find((x) => x.id === p.eliminated_by) : null;
+      annQueue.push({ victim: p.nickname, killer: k ? k.nickname : "" });
+    }
+    annSeeded = true;
+    showNextAnn();
+  }
+
   /* ----- clock : bannière visible par tous, validation par l'admin ----- */
   const ckb = document.createElement("div");
   ckb.className = "clockbar";
@@ -723,6 +756,7 @@ async function openStack() {
       if (ovMode) renderOverlay();
       refreshStack();
       ckKey = ""; renderClock();
+      checkEliminations();
       loadMyStack();
       paintMyStack();
     },
@@ -730,7 +764,7 @@ async function openStack() {
       clearInterval(ticker); clearInterval(resync); clearInterval(ckTick); clearTimeout(confirmTimer); releaseAwake();
       window.removeEventListener("online", onOnline);
       document.body.classList.remove("no-scroll");
-      ckb.remove();
+      ckb.remove(); ann.remove(); clearTimeout(annTimer);
       sheet.remove();
       ov.remove();
       stk.remove();
