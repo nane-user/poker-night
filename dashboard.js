@@ -223,7 +223,7 @@ export function mountDashboard(root, ctx) {
         const mine = standings(players).out.find((o) => o.p.id === me.id);
         playerBar = `<footer class="d-bottom spec"><div class="d-out">${ico("eye", 20)}Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}${t.rebuys_allowed && !canRebuyFor(t, me) ? " · recaves terminées" : ""}</div>${canRebuyFor(t, me) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
       } else
-        playerBar = "";
+        playerBar = `<footer class="d-bottom"><button class="d-elim" data-a="elim">Je suis éliminé</button></footer>`;
     }
     // Barre administrateur (en plus de la barre joueur si l'admin participe)
     const adminBar = ctx.isAdmin ? `<footer class="d-bottom admin">
@@ -235,11 +235,11 @@ export function mountDashboard(root, ctx) {
 
     dash.innerHTML = `
       <header class="d-top">
-        ${me && me.status === "active" ? `<button class="d-elim" data-a="elim">Je suis éliminé</button>` : ""}
         <div class="d-id">
           <div class="d-name">${esc(t.name)}</div>
           <div class="d-state"><span class="d-status ${paused ? "paused" : "live"}" role="status"><i></i>${paused ? "En pause" : "En cours"}</span><span id="d-clock" class="d-clock"></span></div>
         </div>
+        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="ref" aria-label="Jetons et combinaisons">${ico("coins", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
         <div class="d-level">${isBreak ? "Pause" : `Niveau ${playNo(levels, t.current_level)}`}</div>
@@ -258,8 +258,7 @@ export function mountDashboard(root, ctx) {
       </div>
       ${prizeHTML}
       <div class="d-break" id="d-break"></div>
-      ${bottom}
-      <div class="d-meta d-dock">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="ref" aria-label="Jetons et combinaisons">${ico("coins", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>`;
+      ${bottom}`;
     tick();
   }
 
