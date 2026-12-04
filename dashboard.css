@@ -6,7 +6,7 @@
 /* ---------- tableau de bord : tient dans l'écran, sans défilement ---------- */
 .dash {
   max-width: 760px; margin: 0 auto; padding: 10px 16px 14px;
-  height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--tb-h, 0px));
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-auto-rows: auto; gap: 12px; overflow: hidden;
 }
 .d-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -328,13 +328,13 @@
 
 /* ---------- téléphone en PAYSAGE : chrono + blindes au centre, infos et actions sur les côtés ---------- */
 @media (orientation: landscape) and (max-height: 560px) {
-  .dash { max-width: none; grid-template-columns: minmax(130px, .8fr) minmax(0, 2.4fr) minmax(130px, .8fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px 22px; padding: 8px 22px 10px; }
+  .dash { max-width: none; grid-template-columns: minmax(130px, .8fr) minmax(0, 2.4fr) minmax(130px, .8fr); grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 10px 22px; padding: 8px 22px 10px; }
   .d-top { grid-column: 1 / -1; grid-row: 1; gap: 12px; }
   .d-break { display: none; }
   .d-name { font-size: 1.05rem; }
   .d-state { margin-top: 2px; }
   /* centre */
-  .d-center { grid-column: 2; grid-row: 2 / 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 3dvh, 14px); }
+  .d-center { grid-column: 2; grid-row: 2 / 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 3dvh, 14px); }
   .d-level { order: 1; font-size: .8125rem; }
   .d-level::before, .d-level::after { width: 24px; }
   .d-clockwrap { order: 2; width: auto; }
@@ -356,9 +356,10 @@
   .d-stats > div + div { border: 0; }
   .d-stats b, .d-stats b.d-dur { font-size: .9375rem; font-weight: 500; color: var(--fg-2); }
   .d-stats small { font-size: .75rem; }
-  .d-prize { grid-column: 1; grid-row: 3; align-self: end; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 4px 2px; border: 0; background: none; font-size: .6875rem; opacity: .8; }
+  .d-prize { grid-column: 1; grid-row: 4; align-self: end; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 4px 2px; border: 0; background: none; font-size: .6875rem; opacity: .8; }
   .d-prize .pp { font-size: .8125rem; }
   /* côté droit : actions */
+  .d-dock { grid-column: 3; grid-row: 4; justify-self: end; align-self: end; }
   .d-bottom { grid-column: 3; }
   .d-bottom.admin { grid-row: 2; grid-template-columns: 1fr; align-self: start; gap: 8px; }
   .d-bottom:not(.admin) { grid-row: 3; align-self: end; }
@@ -374,30 +375,9 @@
 .d-top .d-id { min-width: 0; flex: 1; }
 .d-top .d-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- barre d'onglets ---------- */
-:root { --tb-h: 58px; }
-.tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; align-items: stretch;
-  height: calc(var(--tb-h) + env(safe-area-inset-bottom, 0px));
-  padding: 0 max(8px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(8px, env(safe-area-inset-left, 0px));
-  background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.03)), var(--bg); border-top: 1px solid var(--border);
-}
-.tabbar button {
-  flex: 1; min-width: 0; min-height: 0; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; position: relative;
-  background: none; border: 0; box-shadow: none; border-radius: 0; color: var(--fg-2); font: 500 .6875rem/1 var(--f-ui); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
-  transition: color var(--t-fast);
-}
-.tabbar button.on { color: var(--accent-soft); }
-.tabbar button.on::before { content: ""; position: absolute; top: 0; left: 50%; width: 28px; height: 2px; margin-left: -14px; border-radius: 2px; background: var(--accent); }
-.tabbar button:active { opacity: .7; }
-body.has-tabs .sheet { bottom: calc(var(--tb-h) + env(safe-area-inset-bottom, 0px)); padding-bottom: 0; }
-body.has-tabs .toast { bottom: calc(var(--tb-h) + 16px + env(safe-area-inset-bottom, 0px)); }
-@media (orientation: landscape) and (max-height: 560px) {
-  :root { --tb-h: 42px; }
-  .tabbar button { flex-direction: row; gap: 7px; font-size: .75rem; }
-  .tabbar .ico { width: 18px; height: 18px; }
-}
-@media (max-width: 360px) { .tabbar button span { font-size: .625rem; } }
+/* ---------- boutons rapides en bas à droite ---------- */
+.d-dock { justify-content: flex-end; }
+.d-top { justify-content: flex-start; }
 
 /* ---------- salon : arrivée d'un joueur ---------- */
 .players li.pop .avatar { animation: av-pop .75s cubic-bezier(.34, 1.56, .64, 1) both; }
