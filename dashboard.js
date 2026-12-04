@@ -451,8 +451,6 @@ async function openStack() {
       <div class="sh-card">
         <div class="st-slide"><input type="range" id="st-range" min="0" max="10000" step="10" value="0" aria-label="Ajuster mon stack">
           <div class="st-scale"><span>0</span><span>Faites glisser pour ajuster</span><span id="st-max"></span></div></div>
-        <label class="st-lab">Ou saisissez un montant<input id="st-amt" inputmode="numeric" placeholder="Ex. : 500"></label>
-        <div class="st-btns"><button data-a="sminus">− Retirer</button><button data-a="sset">Définir</button><button data-a="splus">+ Ajouter</button></div>
         <p class="muted">Compteur personnel : vous seul le voyez. Il n’influence ni les éliminations, ni le classement, ni le nombre de joueurs restants.</p>
       </div></div>`;
     refreshStack();
@@ -475,7 +473,7 @@ async function openStack() {
     } catch (ex) { toast(friendly(ex)); }
     refreshStack();
   });
-  stk.addEventListener("click", async (e) => {
+  stk.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
     const a = b.dataset.a;
@@ -484,19 +482,6 @@ async function openStack() {
       if (!sheetOpen && !ovMode) document.body.classList.remove("no-scroll");
       return;
     }
-    const amt = Number(stk.querySelector("#st-amt").value.replace(/\s/g, ""));
-    const amtOk = Number.isInteger(amt) && amt >= 0;
-    try {
-      let r;
-      if (a === "sset") { if (!amtOk) return toast("Saisissez un montant entier."); r = await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: amt }); }
-      else if (a === "splus" || a === "sminus") {
-        if (!amtOk || amt === 0) return toast("Saisissez un montant entier.");
-        r = await rpc("adjust_my_stack", { p_tid: ctx.tid, p_delta: a === "splus" ? amt : -amt });
-      } else return;
-      myChips = Number(r);
-      stk.querySelector("#st-amt").value = "";
-      refreshStack();
-    } catch (ex) { toast(friendly(ex)); }
   });
 
   /* ----- panneau administrateur ----- */
