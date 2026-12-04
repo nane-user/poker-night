@@ -463,3 +463,47 @@
 .elim-ann .ea-t b { font-weight: 700; }
 @keyframes ea-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ea-pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
+
+/* interrupteur (Paramètres) : l'emporte sur « .sheet input » (largeur 100 %) */
+.sheet .switch-row { justify-content: space-between; }
+.sheet .switch-row input { width: 52px; height: 30px; min-height: 0; padding: 0; flex: none; border-radius: var(--r-pill); background: var(--black-a40); box-shadow: inset 0 2px 5px rgba(0,0,0,.4); }
+.sheet .switch-row input:checked { background: var(--fill); border-color: rgba(255,255,255,.35); }
+.sheet .switch-row input:focus { box-shadow: inset 0 2px 5px rgba(0,0,0,.4); }
+
+/* pastille « Mon stack » : discrète, jamais avant le niveau */
+.d-mystack { order: 5; flex: none; }
+.d-next { max-width: 100%; line-height: 1.25; }
+
+/* ---------- PAYSAGE : tout tient dans le cadre ; Clock à gauche, Éliminé à droite (petits) ---------- */
+@media (orientation: landscape) and (max-height: 560px) {
+  .dash { grid-template-rows: auto minmax(0, 1fr) auto; padding: 6px 22px 8px; gap: 6px 22px; }
+  /* centre : un seul bloc centré verticalement dans la hauteur disponible */
+  .d-center { grid-row: 2 / 4; align-self: stretch; min-height: 0; overflow: hidden; gap: clamp(4px, 1.6dvh, 10px); }
+  .d-timer { font-size: clamp(3rem, min(28dvh, 12vw), 7.5rem); }
+  .d-blinds { max-width: 520px; gap: 10px; }
+  .d-blinds > div { padding: 6px 4px; }
+  .d-blinds.n3 { --bs: min(10dvh, 4.6vw, 2.8rem); }
+  .d-blinds.n4 { --bs: min(8.5dvh, 3.8vw, 2.4rem); }
+  .d-blinds.n5 { --bs: min(7.5dvh, 3.2vw, 2.1rem); }
+  .d-blinds:not(.no-ante).n3 { --bs: min(9dvh, 3.6vw, 2.4rem); }
+  .d-blinds:not(.no-ante).n4 { --bs: min(7.8dvh, 3.1vw, 2.1rem); }
+  .d-blinds:not(.no-ante).n5 { --bs: min(6.8dvh, 2.7vw, 1.8rem); }
+  .d-next { font-size: .75rem; }
+  .d-mystack { margin: 0; padding: 2px 12px; gap: 6px; }
+  .d-mystack small { font-size: .6875rem; }
+  .d-mystack b { font-size: .8125rem; }
+  /* barre joueur : deux petits boutons posés dans les coins bas, gauche et droite */
+  .d-bottom.duo { display: contents; }
+  .d-bottom.duo .d-clockbtn { grid-column: 1; grid-row: 3; justify-self: start; align-self: end; min-height: 32px; padding: 0 12px; gap: 6px; font-size: .75rem; border-radius: 10px; z-index: 1; }
+  .d-bottom.duo .d-clockbtn svg { width: 15px; height: 15px; }
+  .d-bottom.duo .d-elim { grid-column: 3; grid-row: 3; justify-self: end; align-self: end; width: auto; min-height: 32px; padding: 0 14px; font-size: .75rem; border-radius: 10px; z-index: 1; }
+  /* la cagnotte remonte d'une ligne pour laisser la place au bouton Clock */
+  .dash:has(.d-bottom.duo) .d-prize { grid-row: 2; align-self: end; }
+  .dash:has(.d-bottom.duo) .d-stats { grid-row: 2; align-self: start; }
+}
+@media (orientation: landscape) and (max-height: 380px) {
+  .d-top .d-rank { width: 36px; height: 36px; }
+  .d-timer { font-size: clamp(2.6rem, min(26dvh, 11vw), 6rem); }
+  .d-level { font-size: .75rem; }
+  .d-stats > div { padding: 1px 2px; }
+}
