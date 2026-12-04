@@ -223,7 +223,7 @@ export function mountDashboard(root, ctx) {
         const mine = standings(players).out.find((o) => o.p.id === me.id);
         playerBar = `<footer class="d-bottom spec"><div class="d-out">${ico("eye", 20)}Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}${t.rebuys_allowed && !canRebuyFor(t, me) ? " · recaves terminées" : ""}</div>${canRebuyFor(t, me) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
       } else
-        playerBar = `<footer class="d-bottom"><button class="d-elim" data-a="elim">Je suis éliminé</button></footer>`;
+        playerBar = `<footer class="d-bottom duo"><button class="d-clockbtn" data-a="clockpick">${ico("clock", 20)}Clock</button><button class="d-elim" data-a="elim">Je suis éliminé</button></footer>`;
     }
     // Barre administrateur (en plus de la barre joueur si l'admin participe)
     const adminBar = ctx.isAdmin ? `<footer class="d-bottom admin">
@@ -275,6 +275,7 @@ export function mountDashboard(root, ctx) {
     if (a === "ref") return openOverlay("ref");
     if (a === "stack") return openStack();
     if (a === "elim") return openOverlay("pick");
+    if (a === "clockpick") return openOverlay("clockpick");
     if (a === "rebuyme") {
       if (confirm(`Recaver${Number(t.buy_in) > 0 ? ` pour ${money(t.buy_in)}` : ""} et revenir dans le tournoi ?`))
         act(b, () => rpc("rebuy_me", { p_tid: ctx.tid }), "Bienvenue de retour !");
@@ -304,6 +305,14 @@ export function mountDashboard(root, ctx) {
       ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Qui vous a éliminé ?</h2><button class="sh-close" data-a="close">Annuler</button></div>
         <p class="muted">Touchez le joueur qui vous a éliminé : cela confirme votre élimination.</p>
         ${others.map((p) => `<button class="pick" data-a="pick" data-id="${p.id}">${esc(p.nickname)}</button>`).join("") || `<p class="muted">Aucun autre joueur en jeu.</p>`}</div>`;
+      return;
+    }
+    if (ovMode === "clockpick") {
+      if (!me || me.status !== "active") { closeOverlay(); return; }
+      const others = st.active.filter((p) => p.id !== me.id);
+      ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Appeler le clock</h2><button class="sh-close" data-a="close">Annuler</button></div>
+        <p class="muted">${ctx.isAdmin ? "Touchez le joueur : le chrono démarre aussitôt pour tous." : "Touchez le joueur qui prend trop de temps : l’administrateur doit valider avant que le chrono s’affiche."}</p>
+        ${others.map((p) => `<button class="pick" data-a="clockgo" data-id="${p.id}">${esc(p.nickname)}</button>`).join("") || `<p class="muted">Aucun autre joueur en jeu.</p>`}</div>`;
       return;
     }
     if (ovMode === "ref") {
@@ -370,11 +379,53 @@ export function mountDashboard(root, ctx) {
       if (mine) openAvatarPicker({ tid: ctx.tid, players: S.players, me: mine });
       return;
     }
+    if (b.dataset.a === "clockgo") {
+      closeOverlay();
+      const id = b.dataset.id;
+      act(b, () => ctx.isAdmin ? rpc("admin_clock_start", { p_tid: ctx.tid, p_target: id }) : rpc("request_clock", { p_tid: ctx.tid, p_target: id }), ctx.isAdmin ? "Clock lancé" : "Demande envoyée à l’admin");
+      return;
+    }
     if (b.dataset.a === "pick") {
       closeOverlay();
       act(b, () => rpc("eliminate_me", { p_tid: ctx.tid, p_by: b.dataset.id }), "Élimination enregistrée");
     }
   });
+
+  /* ----- clock : bannière visible par tous, validation par l'admin ----- */
+  const ckb = document.createElement("div");
+  ckb.className = "clockbar";
+  ckb.hidden = true;
+  document.body.appendChild(ckb);
+  let ckKey = "";
+  function renderClock() {
+    if (!S) return;
+    const t = S.tournament, st = t.clock_status;
+    const nm = (id) => (S.players.find((p) => p.id === id) || {}).nickname || "?";
+    const live = st === "active" && t.clock_ends_at && parseTs(t.clock_ends_at) > serverNow();
+    const req = st === "requested" && ctx.isAdmin;
+    const key = live ? "a" + t.clock_target + t.clock_ends_at : req ? "r" + t.clock_target + t.clock_by : "";
+    if (!key) { ckb.hidden = true; ckKey = ""; return; }
+    if (key !== ckKey) {
+      ckKey = key;
+      ckb.className = "clockbar" + (live ? " live" : " req");
+      ckb.innerHTML = live
+        ? `<div class="ck-t">${ico("clock", 22)}CLOCK sur <b>${esc(nm(t.clock_target))}</b></div><div class="ck-n" id="ck-n">--</div>${ctx.isAdmin ? `<button class="ck-b" data-a="ckclear">Arrêter</button>` : ""}`
+        : `<div class="ck-t">${ico("clock", 22)}<b>${esc(nm(t.clock_by))}</b> demande le clock sur <b>${esc(nm(t.clock_target))}</b></div><div class="ck-act"><button class="ck-b ok" data-a="ckok">Valider · 30 s</button><button class="ck-b" data-a="ckclear">Refuser</button></div>`;
+    }
+    ckb.hidden = false;
+    const n = ckb.querySelector("#ck-n");
+    if (n && live) {
+      const left = Math.max(0, Math.ceil((parseTs(t.clock_ends_at) - serverNow()) / 1000));
+      n.textContent = left; ckb.classList.toggle("crit", left <= 10);
+    }
+  }
+  ckb.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-a]");
+    if (!b || !S) return;
+    if (b.dataset.a === "ckok") act(b, () => rpc("admin_clock_start", { p_tid: ctx.tid, p_target: null }));
+    if (b.dataset.a === "ckclear") act(b, () => rpc("admin_clock_clear", { p_tid: ctx.tid }));
+  });
+  const ckTick = setInterval(renderClock, 250);
 
   /* ----- compteur de stack personnel : privé et purement informatif ----- */
   const stk = document.createElement("div");
@@ -664,13 +715,15 @@ async function openStack() {
       if (sheetOpen && !editing) renderSheet();
       if (ovMode) renderOverlay();
       refreshStack();
+      ckKey = ""; renderClock();
       loadMyStack();
       paintMyStack();
     },
     destroy() {
-      clearInterval(ticker); clearInterval(resync); clearTimeout(confirmTimer); releaseAwake();
+      clearInterval(ticker); clearInterval(resync); clearInterval(ckTick); clearTimeout(confirmTimer); releaseAwake();
       window.removeEventListener("online", onOnline);
       document.body.classList.remove("no-scroll");
+      ckb.remove();
       sheet.remove();
       ov.remove();
       stk.remove();
