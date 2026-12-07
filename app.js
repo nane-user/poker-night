@@ -7,6 +7,7 @@ import { openDealerWheel } from "./wheel.js";
 import { qrSvg } from "./qr.js";
 import { openAvatarPicker, refreshAvatarPicker } from "./avatar-picker.js";
 import { avatarOf, avEmoji } from "./avatars.js";
+import { themeButtons } from "./themes.js";
 import { ico, chipMark, ornament } from "./icons.js";
 
 const app = document.getElementById("app");
@@ -48,6 +49,12 @@ document.addEventListener("input", (e) => { if (e.target.id === "tbl-size") tabl
 document.addEventListener("click", async (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) { await copy(c.dataset.copy); toast("Copié !"); return; }
+  const av = e.target.closest("[data-avatar]");
+  if (av && curState) {
+    const mine = curState.players.find((p) => p.user_id === curCtx.uid);
+    if (mine) openAvatarPicker({ tid: curState.tournament.id, players: curState.players, me: mine });
+    return;
+  }
   const aj = e.target.closest("[data-adminjoin]");
   if (aj && curCtx) {
     const nick = (prompt("Votre pseudo de joueur (2 à 20 caractères) :") || "").trim();
@@ -155,11 +162,8 @@ function viewHome() {
 const DEFAULT_ROWS = [[10, 20], [20, 40], [30, 60], [40, 80], [50, 100], [75, 150], [100, 200],
   [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [800, 1600]];
 
-const DEFAULT_CHIPS = [[5, "#e5483c"], [25, "#2fa75b"], [100, "#1d1d22"], [500, "#8a4fd6"], [1000, "#f2c230"], [5000, "#8b5a2b"]];
-
 function viewCreate() {
   let rows = DEFAULT_ROWS.map(([s, b]) => ({ sb: s, bb: b, ante: 0 }));
-  let chips = DEFAULT_CHIPS.map(([v, c]) => ({ v, c }));
   app.innerHTML = `<section class="screen">
     <header class="top"><a class="back" href="#/" aria-label="Retour">${ico("chevron-left", 22)}</a><h1>Nouveau tournoi</h1></header>
     <form id="f" class="stack" novalidate>
@@ -191,13 +195,6 @@ function viewCreate() {
         <div id="rows"></div>
         <button type="button" class="btn small" id="addRow">${ico("plus", 18)}Ajouter un niveau</button>
         <p class="hint">Les antes sont à 0 par défaut : saisissez-les si vous en utilisez.</p>
-      </div>
-
-      <div class="card form-card">
-        <h2>Jetons</h2>
-        <div id="chips"></div>
-        <button type="button" class="btn small" id="addChip">${ico("plus", 18)}Ajouter un jeton</button>
-        <p class="hint">Coupures et couleurs de vos jetons : elles s’affichent dans l’onglet « Jetons » du tournoi.</p>
       </div>
 
       <div class="card form-card">
@@ -260,28 +257,6 @@ function viewCreate() {
     rows.push({ sb: Number(l.sb) * 2 || 50, bb: Number(l.bb) * 2 || 100, ante: l.ante });
     renderRows();
   });
-  const renderChips = () => {
-    $("#chips").innerHTML = chips.map((c, i) => `<div class="chip-cfg">
-        <input type="color" data-ci="${i}" data-ck="c" value="${esc(c.c)}" aria-label="Couleur du jeton ${i + 1}">
-        <input inputmode="numeric" data-ci="${i}" data-ck="v" value="${esc(c.v)}" aria-label="Valeur du jeton ${i + 1}">
-        <button type="button" class="icon" data-cdel="${i}" aria-label="Supprimer le jeton ${i + 1}">${ico("x", 18)}</button>
-      </div>`).join("");
-  };
-  renderChips();
-  $("#chips").addEventListener("input", (e) => {
-    const i = e.target.dataset.ci;
-    if (i !== undefined) chips[i][e.target.dataset.ck] = e.target.value;
-  });
-  $("#chips").addEventListener("click", (e) => {
-    const d = e.target.closest("[data-cdel]");
-    if (d && chips.length > 1) { chips.splice(Number(d.dataset.cdel), 1); renderChips(); }
-  });
-  $("#addChip").addEventListener("click", () => {
-    if (chips.length >= 10) return;
-    const m = Math.max(0, ...chips.map((c) => Number(c.v) || 0));
-    chips.push({ v: m ? m * 2 : 5, c: "#3395ff" });
-    renderChips();
-  });
   $("#rebuy").addEventListener("change", (e) => { $("#rebBox").hidden = !e.target.checked; });
   const syncPz = () => {
     $("#pzBox").hidden = !(Number($("#buyin").value.replace(",", ".")) > 0);
@@ -329,10 +304,6 @@ function viewCreate() {
         return fail(`Niveau ${i + 1} : la grosse blinde doit être supérieure ou égale à la petite, et l’ante positive ou nulle.`);
     }
 
-    const chipsOut = chips.map((c) => ({ v: Number(c.v), c: String(c.c) })).sort((x, y) => x.v - y.v);
-    if (chipsOut.some((c) => !isInt(c.v) || c.v <= 0)) return fail("La valeur de chaque jeton doit être un entier positif.");
-    if (new Set(chipsOut.map((c) => c.v)).size !== chipsOut.length) return fail("Deux jetons ont la même valeur.");
-
     const levels = [], playIdx = [];
     rows.forEach((r, i) => {
       levels.push({ small_blind: Number(r.sb), big_blind: Number(r.bb), ante: Number(r.ante || 0), duration_min: dur });
@@ -365,8 +336,6 @@ function viewCreate() {
         try { await rpc("admin_set_rebuy_limit", { p_tid: res.tournament_id, p_max: rebMax }); }
         catch { /* migration SQL de l’étape 5 non appliquée */ }
       }
-      try { await rpc("admin_set_chips", { p_tid: res.tournament_id, p_chips: chipsOut }); }
-      catch { /* migration SQL des jetons non appliquée : liste par défaut */ }
       saveEntry(res.code, { tid: res.tournament_id, secret: res.admin_secret });
       location.hash = `#/created/${res.code}`;
     } catch (ex) {
@@ -526,21 +495,7 @@ async function viewLobby(code) {
   }
 }
 
-const lobbySeen = { tid: null, av: new Map(), pop: new Map() };
 function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
-  // Animation d'arrivée : un joueur nouveau (ou son nouvel avatar) rebondit pendant ~1 s
-  const now = Date.now();
-  if (lobbySeen.tid !== t.id) {
-    lobbySeen.tid = t.id;
-    lobbySeen.av = new Map(players.map((p) => [p.id, p.avatar || null]));
-    lobbySeen.pop = new Map();
-  } else {
-    players.forEach((p) => {
-      if (!lobbySeen.av.has(p.id) || lobbySeen.av.get(p.id) !== (p.avatar || null)) lobbySeen.pop.set(p.id, now + 1200);
-      lobbySeen.av.set(p.id, p.avatar || null);
-    });
-  }
-  const isPop = (p) => (lobbySeen.pop.get(p.id) || 0) > now;
   const status = { registration: "Inscriptions ouvertes", running: "En cours", paused: "En pause", finished: "Terminé" }[t.status];
   const entry = getEntry(code);
   const notice = t.status === "registration" ? "" :
@@ -564,9 +519,11 @@ function renderLobby({ tournament: t, players }, { uid, isAdmin, code }) {
       ${Number(t.buy_in) > 0 ? `<span class="chip">Buy-in ${Number(t.buy_in).toLocaleString("fr-FR")} €</span>` : ""}
     </div>
     ${notice}
+    ${avatarCard(players, uid)}
+    <div class="card"><div class="label">Thème visuel</div>${themeButtons()}</div>
     <div class="card">
       <h2>Participants <span class="count">${players.length} / ${t.max_players}</span></h2>
-      ${players.length ? `<ul class="players">${players.map((p) => `<li class="${isPop(p) ? "pop" : ""}">
+      ${players.length ? `<ul class="players">${players.map((p) => `<li>
           <span class="avatar">${esc(avEmoji(p) || [...p.nickname][0].toUpperCase())}</span>
           <span class="pname">${esc(p.nickname)}</span>
           ${p.user_id === uid ? `<span class="badge">Vous</span>` : ""}
@@ -616,7 +573,15 @@ async function showQr(link, code) {
   if (box) box.innerHTML = svg || `<p class="qr-err">QR code indisponible. Utilisez le code ou le lien.</p>`;
 }
 
-/* ---------- avatar : ouverture unique de la grille de choix (1re arrivée) ---------- */
+/* ---------- avatar : carte du salon + ouverture unique de la grille de choix ---------- */
+function avatarCard(players, uid) {
+  const me = players.find((p) => p.user_id === uid);
+  if (!me) return "";
+  const a = avatarOf(me);
+  return `<div class="card avcard"><span class="bigav">${a ? a.e : ico("smile", 28)}</span>
+    <div class="avtxt"><div class="label">Mon avatar</div><b>${a ? esc(a.n) : "Pas encore d’avatar"}</b></div>
+    <button class="btn small" data-avatar="1">${ico("smile", 18)}${a ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>`;
+}
 function maybePromptAvatar(state, ctx) {
   const me = state.players.find((p) => p.user_id === ctx.uid);
   if (!me || me.avatar || state.tournament.status === "finished" || avatarPrompted.has(me.id)) return;

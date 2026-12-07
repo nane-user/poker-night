@@ -1,5 +1,5 @@
 import { sb, rpc, friendly, syncClock, serverNow, parseTs } from "./api.js";
-import { keepAwake, awakeEnabled, setAwakeEnabled } from "./wake.js";
+import { keepAwake } from "./wake.js";
 import { openAvatarPicker } from "./avatar-picker.js";
 import { withAv, avEmoji, avatarOf } from "./avatars.js";
 import { themeButtons } from "./themes.js";
@@ -110,7 +110,6 @@ export function mountDashboard(root, ctx) {
   sheet.hidden = true;
   document.body.appendChild(sheet);
 
-
   const refresh = () => { if (ctx.refresh) ctx.refresh(); };
   async function act(btn, fn, okMsg) {
     if (btn) btn.disabled = true;
@@ -154,9 +153,7 @@ export function mountDashboard(root, ctx) {
     const el = dash.querySelector("#d-timer");
     if (el) {
       el.textContent = synced || !running ? fmtTime(rem) : "--:--";
-      el.classList.toggle("warn", running && rem >= 60000 && rem < 120000);
       el.classList.toggle("low", running && rem < 60000);
-      el.classList.toggle("crit", running && rem < 10000);
     }
     const pg = dash.querySelector("#d-prog");
     if (pg) {
@@ -223,7 +220,7 @@ export function mountDashboard(root, ctx) {
         const mine = standings(players).out.find((o) => o.p.id === me.id);
         playerBar = `<footer class="d-bottom spec"><div class="d-out">${ico("eye", 20)}Spectateur${mine ? ` · ${ordinal(mine.place)}` : ""}${t.rebuys_allowed && !canRebuyFor(t, me) ? " · recaves terminées" : ""}</div>${canRebuyFor(t, me) ? `<button class="d-btn gold" data-a="rebuyme">Recave${Number(t.buy_in) > 0 ? ` · ${money(t.buy_in)}` : ""}</button>` : ""}</footer>`;
       } else
-        playerBar = `<footer class="d-bottom duo"><button class="d-clockbtn" data-a="clockpick">${ico("clock", 20)}Clock</button><button class="d-elim" data-a="elim">Je suis éliminé</button></footer>`;
+        playerBar = `<footer class="d-bottom"><button class="d-elim" data-a="elim">Je suis éliminé</button></footer>`;
     }
     // Barre administrateur (en plus de la barre joueur si l'admin participe)
     const adminBar = ctx.isAdmin ? `<footer class="d-bottom admin">
@@ -239,7 +236,7 @@ export function mountDashboard(root, ctx) {
           <div class="d-name">${esc(t.name)}</div>
           <div class="d-state"><span class="d-status ${paused ? "paused" : "live"}" role="status"><i></i>${paused ? "En pause" : "En cours"}</span><span id="d-clock" class="d-clock"></span></div>
         </div>
-        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="ref" aria-label="Jetons et combinaisons">${ico("coins", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>
+        <div class="d-meta">${me && me.status === "active" ? `<button class="d-rank" data-a="stack" aria-label="Mon stack">${ico("stack", 22)}</button>` : ""}<button class="d-rank" data-a="rank" aria-label="Classement et joueurs">${ico("trophy", 22)}</button><button class="d-rank" data-a="settings" aria-label="Paramètres">${ico("sliders", 22)}</button></div>
       </header>
       <div class="d-center ${paused ? "is-paused" : ""}">
         <div class="d-level">${isBreak ? "Pause" : `Niveau ${playNo(levels, t.current_level)}`}</div>
@@ -249,7 +246,6 @@ export function mountDashboard(root, ctx) {
         </div>
         ${blinds}
         <div class="d-next">${nextHTML}</div>
-        ${me && me.status === "active" ? `<button class="d-mystack" data-a="stack" aria-label="Mon stack"><small>Mon stack</small><b id="d-mystack">—</b></button>` : ""}
       </div>
       <div class="d-stats">
         <div><b>${active}</b><small>En jeu</small></div>
@@ -272,10 +268,8 @@ export function mountDashboard(root, ctx) {
     if (a === "manage") { sheetOpen = true; sheet.hidden = false; document.body.classList.add("no-scroll"); renderSheet(); return; }
     if (a === "rank") return openOverlay("rank");
     if (a === "settings") return openOverlay("settings");
-    if (a === "ref") return openOverlay("ref");
     if (a === "stack") return openStack();
     if (a === "elim") return openOverlay("pick");
-    if (a === "clockpick") return openOverlay("clockpick");
     if (a === "rebuyme") {
       if (confirm(`Recaver${Number(t.buy_in) > 0 ? ` pour ${money(t.buy_in)}` : ""} et revenir dans le tournoi ?`))
         act(b, () => rpc("rebuy_me", { p_tid: ctx.tid }), "Bienvenue de retour !");
@@ -288,7 +282,6 @@ export function mountDashboard(root, ctx) {
   ov.hidden = true;
   document.body.appendChild(ov);
   let ovMode = null;
-  let refTab = "chips";
   function openOverlay(mode) { ovMode = mode; ov.hidden = false; document.body.classList.add("no-scroll"); renderOverlay(); }
   function closeOverlay() { ovMode = null; ov.hidden = true; if (!sheetOpen) document.body.classList.remove("no-scroll"); }
   function renderOverlay() {
@@ -307,52 +300,12 @@ export function mountDashboard(root, ctx) {
         ${others.map((p) => `<button class="pick" data-a="pick" data-id="${p.id}">${esc(p.nickname)}</button>`).join("") || `<p class="muted">Aucun autre joueur en jeu.</p>`}</div>`;
       return;
     }
-    if (ovMode === "clockpick") {
-      if (!me || me.status !== "active") { closeOverlay(); return; }
-      const others = st.active.filter((p) => p.id !== me.id);
-      ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Appeler le clock</h2><button class="sh-close" data-a="close">Annuler</button></div>
-        <p class="muted">${ctx.isAdmin ? "Touchez le joueur : le chrono démarre aussitôt pour tous." : "Touchez le joueur qui prend trop de temps : l’administrateur doit valider avant que le chrono s’affiche."}</p>
-        ${others.map((p) => `<button class="pick" data-a="clockgo" data-id="${p.id}">${esc(p.nickname)}</button>`).join("") || `<p class="muted">Aucun autre joueur en jeu.</p>`}</div>`;
-      return;
-    }
-    if (ovMode === "ref") {
-      const DEF_CHIPS = [[5, "#e5483c"], [25, "#2fa75b"], [100, "#1d1d22"], [500, "#8a4fd6"], [1000, "#f2c230"], [5000, "#8b5a2b"]];
-      const fromDb = Array.isArray(t.chips) ? t.chips.map((c) => [Number(c.v), /^#[0-9a-f]{6}$/i.test(c.c) ? c.c : "#888888"]).filter(([v]) => v > 0) : [];
-      const CHIPS = (fromDb.length ? fromDb : DEF_CHIPS).sort((x, y) => x[0] - y[0]);
-      const HANDS = [
-        ["Quinte flush royale", "A♠ K♠ Q♠ J♠ 10♠", "10 à l’as, même couleur"],
-        ["Quinte flush", "9♥ 8♥ 7♥ 6♥ 5♥", "5 cartes qui se suivent, même couleur"],
-        ["Carré", "8♠ 8♥ 8♦ 8♣ K♠", "4 cartes de même valeur"],
-        ["Full", "K♠ K♥ K♦ 4♣ 4♠", "Un brelan + une paire"],
-        ["Couleur", "A♦ J♦ 8♦ 6♦ 3♦", "5 cartes de même couleur"],
-        ["Suite", "9♠ 8♥ 7♦ 6♣ 5♠", "5 cartes qui se suivent"],
-        ["Brelan", "7♠ 7♥ 7♦ K♣ 2♠", "3 cartes de même valeur"],
-        ["Double paire", "J♠ J♦ 4♥ 4♣ A♠", "Deux paires différentes"],
-        ["Paire", "10♠ 10♥ A♦ 7♣ 3♠", "2 cartes de même valeur"],
-        ["Carte haute", "A♠ J♥ 8♦ 6♣ 3♠", "Aucune combinaison"],
-      ];
-      const lvl = S.levels.find((l) => l.level >= t.current_level && !l.is_break);
-      const sbNow = lvl ? Number(lvl.small_blind) : 0;
-      const card = (c) => `<span class="${/[♥♦]/.test(c) ? "rd" : ""}">${c}</span>`;
-      const body = refTab === "chips"
-        ? `<div class="sh-card"><h3>Valeur des jetons</h3>
-            <p class="muted">Stack de départ : ${fmt(t.starting_stack)}. Les jetons plus petits que la petite blinde actuelle (${fmt(sbNow)}) sont grisés : ils sortent du jeu.</p>
-            ${CHIPS.map(([v, c]) => `<div class="chip-row${v < sbNow ? " out" : ""}"><i class="chip-dot" style="--c:${c}"></i><b>${fmt(v)}</b>${v < sbNow ? `<small>Retiré</small>` : ""}</div>`).join("")}</div>`
-        : `<div class="sh-card"><h3>Combinaisons</h3><p class="muted">De la plus forte à la plus faible.</p>
-            ${HANDS.map(([n, ex, d], i) => `<div class="hand-row"><span class="n">${i + 1}</span><div><b>${n}</b><small>${d}</small></div><span class="cards">${ex.split(" ").map(card).join("")}</span></div>`).join("")}</div>`;
-      ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Jetons et mains</h2><button class="sh-close" data-a="close">Fermer</button></div>
-        <div class="ref-tabs" role="tablist"><button type="button" role="tab" class="${refTab === "chips" ? "on" : ""}" data-a="reftab" data-tab="chips" aria-selected="${refTab === "chips"}">Jetons</button><button type="button" role="tab" class="${refTab === "hands" ? "on" : ""}" data-a="reftab" data-tab="hands" aria-selected="${refTab === "hands"}">Combinaisons</button></div>
-        ${body}</div>`;
-      return;
-    }
     if (ovMode === "settings") {
       const av = me ? avatarOf(me) : null;
       ov.innerHTML = `<div class="sh-in"><div class="sh-top"><h2>Paramètres</h2><button class="sh-close" data-a="close">Fermer</button></div>
         ${me ? `<div class="sh-card"><h3>Avatar</h3><p class="muted">${av ? `Actuel : ${av.e} ${esc(av.n)}` : "Aucun avatar choisi pour le moment."}</p>
           <button class="wide" data-a="avatar">${ico("smile", 18)}${me.avatar ? "Changer d’avatar" : "Choisir mon avatar"}</button></div>` : ""}
-        <div class="sh-card"><h3>Thème</h3>${themeButtons()}<p class="muted">Le thème est propre à votre appareil.</p></div>
-        <div class="sh-card"><h3>Affichage</h3><label class="switch-row"><input type="checkbox" id="set-awake" ${awakeEnabled() ? "checked" : ""}><span>Écran toujours allumé</span></label>
-          <p class="muted">Empêche la mise en veille de l’écran pendant le tournoi. Propre à votre appareil ; peut accélérer la consommation de batterie.</p></div></div>`;
+        <div class="sh-card"><h3>Thème</h3>${themeButtons()}<p class="muted">Le thème est propre à votre appareil.</p></div></div>`;
       return;
     }
     const playersCard = `<div class="sh-card"><h3>En jeu (${st.active.length})</h3>
@@ -370,26 +323,14 @@ export function mountDashboard(root, ctx) {
       ${playersCard}${prizeCardHTML}${mySeatHTML}${planHTML}</div>`;
     return;
   }
-  ov.addEventListener("change", (e) => {
-    if (e.target.id !== "set-awake") return;
-    setAwakeEnabled(e.target.checked);
-    releaseAwake.sync();
-  });
   ov.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
     if (b.dataset.a === "close") return closeOverlay();
-    if (b.dataset.a === "reftab") { refTab = b.dataset.tab; return renderOverlay(); }
     if (b.dataset.a === "avatar") {
       closeOverlay();
       const mine = S.players.find((p) => p.user_id === ctx.uid);
       if (mine) openAvatarPicker({ tid: ctx.tid, players: S.players, me: mine });
-      return;
-    }
-    if (b.dataset.a === "clockgo") {
-      closeOverlay();
-      const id = b.dataset.id;
-      act(b, () => ctx.isAdmin ? rpc("admin_clock_start", { p_tid: ctx.tid, p_target: id }) : rpc("request_clock", { p_tid: ctx.tid, p_target: id }), ctx.isAdmin ? "Clock lancé" : "Demande envoyée à l’admin");
       return;
     }
     if (b.dataset.a === "pick") {
@@ -398,102 +339,12 @@ export function mountDashboard(root, ctx) {
     }
   });
 
-  /* ----- annonce plein écran d'une élimination (tous les appareils, quelques secondes) ----- */
-  const ann = document.createElement("div");
-  ann.className = "elim-ann";
-  ann.hidden = true;
-  document.body.appendChild(ann);
-  const annSeen = new Set(), annQueue = [];
-  let annSeeded = false, annTimer = null;
-  function showNextAnn() {
-    if (annTimer || !annQueue.length) return;
-    const { victim, killer } = annQueue.shift();
-    ann.innerHTML = `<div class="ea-skull">💀</div><div class="ea-t"><b>${esc(victim)}</b> éliminé(e)${killer ? ` par <b>${esc(killer)}</b>` : ""}</div>`;
-    ann.hidden = false;
-    annTimer = setTimeout(hideAnn, 4000);
-  }
-  function hideAnn() {
-    clearTimeout(annTimer); annTimer = null; ann.hidden = true;
-    setTimeout(showNextAnn, 250);
-  }
-  ann.addEventListener("click", hideAnn);
-  function checkEliminations() {
-    const out = S.players.filter((p) => p.status === "eliminated" && p.eliminated_at);
-    for (const p of out) {
-      const key = p.id + "|" + p.eliminated_at;
-      if (annSeen.has(key)) continue;
-      annSeen.add(key);
-      if (!annSeeded) continue; // premier chargement : on mémorise sans rejouer l'historique
-      const k = p.eliminated_by ? S.players.find((x) => x.id === p.eliminated_by) : null;
-      annQueue.push({ victim: p.nickname, killer: k ? k.nickname : "" });
-    }
-    annSeeded = true;
-    showNextAnn();
-  }
-
-  /* ----- clock : bannière visible par tous, validation par l'admin ----- */
-  const ckb = document.createElement("div");
-  ckb.className = "clockbar";
-  ckb.hidden = true;
-  document.body.appendChild(ckb);
-  let ckKey = "";
-  function renderClock() {
-    if (!S) return;
-    const t = S.tournament, st = t.clock_status;
-    const nm = (id) => (S.players.find((p) => p.id === id) || {}).nickname || "?";
-    const live = st === "active" && t.clock_ends_at && parseTs(t.clock_ends_at) > serverNow();
-    const req = st === "requested" && ctx.isAdmin;
-    const key = live ? "a" + t.clock_target + t.clock_ends_at : req ? "r" + t.clock_target + t.clock_by : "";
-    if (!key) { ckb.hidden = true; ckKey = ""; return; }
-    if (key !== ckKey) {
-      ckKey = key;
-      ckb.className = "clockbar" + (live ? " live" : " req");
-      ckb.innerHTML = live
-        ? `<div class="ck-t">${ico("clock", 22)}CLOCK sur <b>${esc(nm(t.clock_target))}</b></div><div class="ck-n" id="ck-n">--</div>${ctx.isAdmin ? `<button class="ck-b" data-a="ckclear">Arrêter</button>` : ""}`
-        : `<div class="ck-t">${ico("clock", 22)}<b>${esc(nm(t.clock_by))}</b> demande le clock sur <b>${esc(nm(t.clock_target))}</b></div><div class="ck-act"><button class="ck-b ok" data-a="ckok">Valider · 30 s</button><button class="ck-b" data-a="ckclear">Refuser</button></div>`;
-    }
-    ckb.hidden = false;
-    const n = ckb.querySelector("#ck-n");
-    if (n && live) {
-      const left = Math.max(0, Math.ceil((parseTs(t.clock_ends_at) - serverNow()) / 1000));
-      n.textContent = left; ckb.classList.toggle("crit", left <= 10);
-    }
-  }
-  ckb.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-a]");
-    if (!b || !S) return;
-    if (b.dataset.a === "ckok") act(b, () => rpc("admin_clock_start", { p_tid: ctx.tid, p_target: null }));
-    if (b.dataset.a === "ckclear") act(b, () => rpc("admin_clock_clear", { p_tid: ctx.tid }));
-  });
-  const ckTick = setInterval(renderClock, 250);
-
   /* ----- compteur de stack personnel : privé et purement informatif ----- */
   const stk = document.createElement("div");
   stk.className = "sheet";
   stk.hidden = true;
   document.body.appendChild(stk);
-  let myChips = null, stackOpen = false, dragging = false, stackLoaded = false;
-  // Stack perso affiché en permanence sur le dashboard (jetons / BB actuels)
-  function paintMyStack() {
-    const el = dash.querySelector("#d-mystack");
-    if (!el || !S) return;
-    if (myChips === null) { el.textContent = "—"; return; }
-    const cur = byLevel(S.levels, S.tournament.current_level);
-    const up = S.levels.filter((l) => l.level > S.tournament.current_level && !l.is_break);
-    const lv = cur && !cur.is_break ? cur : up[0];
-    el.textContent = `${fmt(myChips)}${lv ? ` · ${fmtBB(myChips / lv.big_blind)} BB` : ""}`;
-  }
-  async function loadMyStack() {
-    const me = S && S.players.find((p) => p.user_id === ctx.uid);
-    if (!me || stackLoaded) return;
-    stackLoaded = true;
-    try {
-      const { data, error } = await sb.from("player_stacks").select("chips").eq("player_id", me.id).maybeSingle();
-      if (error) throw error;
-      myChips = data ? Number(data.chips) : null;
-    } catch (ex) { stackLoaded = false; }
-    paintMyStack();
-  }
+  let myChips = null, stackOpen = false, dragging = false;
   const NICE = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000];
   const fmtBB = (v) => v.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
   // Total des jetons en jeu : borne haute réaliste de la barre à glisser
@@ -564,6 +415,9 @@ async function openStack() {
       <div class="sh-card">
         <div class="st-slide"><input type="range" id="st-range" min="0" max="10000" step="10" value="0" aria-label="Ajuster mon stack">
           <div class="st-scale"><span>0</span><span>Faites glisser pour ajuster</span><span id="st-max"></span></div></div>
+        <label class="st-lab">Ou saisissez un montant<input id="st-amt" inputmode="numeric" placeholder="Ex. : 500"></label>
+        <div class="st-btns"><button data-a="sminus">− Retirer</button><button data-a="sset">Définir</button><button data-a="splus">+ Ajouter</button></div>
+        <button class="wide" data-a="sinit">Utiliser le stack initial (${fmt(S.tournament.starting_stack)})</button>
         <p class="muted">Compteur personnel : vous seul le voyez. Il n’influence ni les éliminations, ni le classement, ni le nombre de joueurs restants.</p>
       </div></div>`;
     refreshStack();
@@ -572,7 +426,7 @@ async function openStack() {
       if (error) throw error;
       myChips = data ? Number(data.chips) : null;
     } catch (ex) { toast(friendly(ex)); }
-    refreshStack(); paintMyStack();
+    refreshStack();
   }
   // Barre à glisser : affichage en direct pendant le glissement, enregistrement au relâchement
   stk.addEventListener("input", (e) => {
@@ -584,9 +438,9 @@ async function openStack() {
     try {
       myChips = Number(await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: Number(e.target.value) }));
     } catch (ex) { toast(friendly(ex)); }
-    refreshStack(); paintMyStack();
+    refreshStack();
   });
-  stk.addEventListener("click", (e) => {
+  stk.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-a]");
     if (!b || !S) return;
     const a = b.dataset.a;
@@ -595,6 +449,20 @@ async function openStack() {
       if (!sheetOpen && !ovMode) document.body.classList.remove("no-scroll");
       return;
     }
+    const amt = Number(stk.querySelector("#st-amt").value.replace(/\s/g, ""));
+    const amtOk = Number.isInteger(amt) && amt >= 0;
+    try {
+      let r;
+      if (a === "sinit") r = await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: Number(S.tournament.starting_stack) });
+      else if (a === "sset") { if (!amtOk) return toast("Saisissez un montant entier."); r = await rpc("set_my_stack", { p_tid: ctx.tid, p_chips: amt }); }
+      else if (a === "splus" || a === "sminus") {
+        if (!amtOk || amt === 0) return toast("Saisissez un montant entier.");
+        r = await rpc("adjust_my_stack", { p_tid: ctx.tid, p_delta: a === "splus" ? amt : -amt });
+      } else return;
+      myChips = Number(r);
+      stk.querySelector("#st-amt").value = "";
+      refreshStack();
+    } catch (ex) { toast(friendly(ex)); }
   });
 
   /* ----- panneau administrateur ----- */
@@ -755,16 +623,11 @@ async function openStack() {
       if (sheetOpen && !editing) renderSheet();
       if (ovMode) renderOverlay();
       refreshStack();
-      ckKey = ""; renderClock();
-      checkEliminations();
-      loadMyStack();
-      paintMyStack();
     },
     destroy() {
-      clearInterval(ticker); clearInterval(resync); clearInterval(ckTick); clearTimeout(confirmTimer); releaseAwake();
+      clearInterval(ticker); clearInterval(resync); clearTimeout(confirmTimer); releaseAwake();
       window.removeEventListener("online", onOnline);
       document.body.classList.remove("no-scroll");
-      ckb.remove(); ann.remove(); clearTimeout(annTimer);
       sheet.remove();
       ov.remove();
       stk.remove();
@@ -841,18 +704,31 @@ export function renderFinal(root, { tournament: t, players, levels }, _ctx, even
   const troOf = {};
   trophies.forEach((tr) => tr.ids.forEach((id) => { troOf[id] = (troOf[id] || "") + tr.e; }));
 
-  const tableRows = sorted.map((p, i) => `<li class="${i === 0 ? "first" : ""}"><span class="n">${placeOf(p, i)}</span><span class="p">${esc(withAv(p))}</span>${hasPrize ? `<b class="g">${prizeOf(p, i) > 0 ? money(prizeOf(p, i)) : "—"}</b>` : ""}</li>`).join("");
-  const trophyGrid = trophies.map((tr) => `<div class="tg-card"><span class="tg-e">${tr.e}</span><b>${esc(tr.name)}</b><small>${esc(tr.desc)}</small><span class="tg-w">${tr.ids.map((id) => esc(nameOf(id))).join(", ")}</span></div>`).join("");
-  const elimList = history.map((p) => `<li><span class="p">${esc(withAv(p))}<small class="d">${p.eliminated_by ? `éliminé par ${esc(nameOf(p.eliminated_by))}` : "éliminé"}</small></span><span class="d">${esc(lvlOf(p))}${lvlOf(p) ? " · " : ""}${hhmm(p.eliminated_at)}</span></li>`).join("");
-
   root.innerHTML = `<section class="final">
     <div class="f-trophy" aria-hidden="true">${ico("trophy", 44)}</div>
     <div class="f-label">Félicitations</div>
     <div class="f-winner">${winner ? esc(withAv(winner)) : "—"}</div>
     ${ornament()}
-    <div class="f-card"><h3>Classement${hasPrize ? " et gains" : ""}</h3><ol class="f-rank">${tableRows}</ol></div>
-    ${trophies.length ? `<div class="f-card"><h3>Trophées</h3><div class="tg-grid">${trophyGrid}</div></div>` : ""}
-    <div class="f-card"><h3>Éliminations</h3><ol class="f-hist">${elimList || `<li class="d">Aucune élimination enregistrée.</li>`}</ol></div>
+    <div class="f-sub">Vainqueur de ${esc(t.name)}${winGain > 0 ? ` · <b class="g">${money(winGain)}</b>` : ""}</div>
+    ${podium.length ? `<div class="f-card"><h3>Gains</h3><ol class="f-rank">
+      ${podium.map(({ place, p, pc, amount }) => `<li class="${place === 1 ? "first" : ""}"><span class="n">${place}</span><span class="p">${esc(withAv(p))}</span><span class="d">${pc} %</span><b class="g">${money(amount)}</b></li>`).join("")}
+    </ol></div>` : ""}
+    ${hasPrize ? `<div class="f-card"><h3>Récapitulatif du prizepool</h3>
+      <div class="f-line"><span>Buy-in</span><b>${money(t.buy_in)}</b></div>
+      <div class="f-line"><span>Joueurs</span><b>${players.length}</b></div>
+      <div class="f-line"><span>Recaves</span><b>${rebuys}</b></div>
+      <div class="f-line tot"><span>Prizepool total</span><b class="g">${money(pool)}</b></div>
+    </div>` : ""}
+    <div class="f-card"><h3>Classement final</h3><ol class="f-rank">
+      ${sorted.map((p, i) => `<li class="${i === 0 ? "first" : ""}"><span class="n">${placeOf(p, i)}</span><span class="p">${esc(withAv(p))}<span class="tro">${troOf[p.id] || ""}</span></span><span class="d">${esc([i === 0 ? "" : lvlOf(p), rb(p)].filter(Boolean).join(" · "))}</span>${prizeOf(p, i) > 0 ? `<b class="g">${money(prizeOf(p, i))}</b>` : ""}</li>`).join("")}
+    </ol></div>
+    ${trophies.length ? `<div class="f-card"><h3>Trophées</h3>
+      ${trophies.map((tr) => `<div class="tr"><span class="te">${tr.e}</span><div><b>${esc(tr.name)}</b><small>${esc(tr.desc)}</small></div><span class="tw">${tr.ids.map((id) => esc(nameOf(id))).join(", ")}</span></div>`).join("")}
+    </div>` : ""}
+    <div class="f-card"><h3>Ordre des éliminations</h3><ol class="f-hist">
+      ${history.map((p) => `<li><span class="p">${esc(withAv(p))}${p.eliminated_by ? ` <small class="d">par ${esc(nameOf(p.eliminated_by))}</small>` : ""}</span><span class="d">${esc(lvlOf(p))} · ${hhmm(p.eliminated_at)}</span></li>`).join("") || `<li class="d">Aucune élimination enregistrée.</li>`}
+    </ol></div>
+    ${when ? `<p class="f-sub">Classement enregistré le ${esc(when)}</p>` : ""}
     <a class="btn big" href="#/">Retour à l’accueil</a>
   </section>`;
 }
