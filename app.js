@@ -177,13 +177,16 @@ function viewCreate() {
       </div>
       <div class="card form-card" id="pzBox" hidden>
         <h2>Répartition des gains</h2>
-        <div class="grid3">
+        <label class="field"><span>Mode de répartition</span><select id="pzMode"><option value="percent">Pourcentages</option><option value="winner_refund">Le 1er gagne tout, le 2e est remboursé</option></select></label>
+        <label class="field"><span>Arrondir les gains à</span><select id="pzRound"><option value="0">Aucun arrondi</option><option value="1">1 €</option><option value="5">5 €</option><option value="10">10 €</option></select></label>
+        <p class="hint" id="pzRef" hidden>Le 2e récupère son buy-in, le 1er remporte tout le reste du prizepool.</p>
+        <div class="stack" id="pcBox"><div class="grid3">
           <label class="field"><span>1er (%)</span><input id="pc1" inputmode="decimal" value="50"></label>
           <label class="field"><span>2e (%)</span><input id="pc2" inputmode="decimal" value="30"></label>
           <label class="field"><span>3e (%)</span><input id="pc3" inputmode="decimal" value="20"></label>
         </div>
         <p class="hint" id="pzHint">Total : 100 % ✓</p>
-        <p class="hint">Mettez 0 au 3e (ou aux 2e et 3e) pour ne payer que 2 places (ou 1). Modifiable ensuite dans « Gérer ».</p>
+        <p class="hint">Mettez 0 au 3e (ou aux 2e et 3e) pour ne payer que 2 places (ou 1). Modifiable ensuite dans « Gérer ».</p></div>
       </div>
 
       <div class="card form-card">
@@ -284,11 +287,13 @@ function viewCreate() {
   });
   $("#rebuy").addEventListener("change", (e) => { $("#rebBox").hidden = !e.target.checked; });
   const syncPz = () => {
+    const ref = $("#pzMode").value === "winner_refund";
+    $("#pcBox").hidden = ref; $("#pzRef").hidden = !ref;
     $("#pzBox").hidden = !(Number($("#buyin").value.replace(",", ".")) > 0);
     const s = ["#pc1", "#pc2", "#pc3"].reduce((a, id) => a + (Number($(id).value.replace(",", ".")) || 0), 0);
     $("#pzHint").textContent = `Total : ${Math.round(s * 100) / 100} %` + (Math.abs(s - 100) > 0.01 ? " — doit faire 100" : " ✓");
   };
-  ["#buyin", "#pc1", "#pc2", "#pc3"].forEach((id) => $(id).addEventListener("input", syncPz));
+  ["#buyin", "#pc1", "#pc2", "#pc3", "#pzMode"].forEach((id) => $(id).addEventListener("input", syncPz));
 
   $("#f").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -316,7 +321,9 @@ function viewCreate() {
     const rebMax = rebMaxRaw === "" ? null : Number(rebMaxRaw);
     if (reb && rebMax !== null && (!isInt(rebMax) || rebMax < 1)) return fail("Le maximum de recaves doit être un entier d’au moins 1.");
     let pcs = [];
-    if (buyIn > 0) {
+    const refund = buyIn > 0 && $("#pzMode").value === "winner_refund";
+    if (refund) pcs = [100];
+    else if (buyIn > 0) {
       pcs = ["#pc1", "#pc2", "#pc3"].map((id) => Number($(id).value.replace(",", ".")) || 0);
       while (pcs.length > 1 && pcs[pcs.length - 1] === 0) pcs.pop();
       if (pcs.some((x) => x <= 0)) return fail("Renseignez les pourcentages des places payées, sans trou.");
@@ -360,6 +367,10 @@ function viewCreate() {
       if (buyIn > 0) {
         try { await rpc("admin_set_prize", { p_tid: res.tournament_id, p_buy_in: buyIn, p_percents: pcs }); }
         catch { /* réglable ensuite dans « Gérer » */ }
+      }
+      if (buyIn > 0) {
+        try { await rpc("admin_set_prize_options", { p_tid: res.tournament_id, p_mode: refund ? "winner_refund" : "percent", p_round: Number($("#pzRound").value) }); }
+        catch { toast("Options de gains non appliquées : migration SQL manquante."); }
       }
       if (reb && rebMax !== null) {
         try { await rpc("admin_set_rebuy_limit", { p_tid: res.tournament_id, p_max: rebMax }); }
