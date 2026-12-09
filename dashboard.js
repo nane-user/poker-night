@@ -63,8 +63,16 @@ const blindsText = (l) => `${fmt(l.small_blind)} / ${fmt(l.big_blind)}${l.ante ?
 const money = (n) => `${Number(n).toLocaleString("fr-FR", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })} €`;
 const ordinal = (i) => (i === 1 ? "1er" : `${i}e`);
 const poolOf = (t, players) => Number(t.buy_in) * (players.length + players.reduce((a, p) => a + p.rebuys, 0));
-const payouts = (t, players) => (t.payout_percents || []).map((pc) => Math.round(poolOf(t, players) * Number(pc)) / 100);
-const gainsLine = (pool, pcs) => pcs.map((x, i) => `${ordinal(i + 1)} ${money(Math.round(pool * x) / 100)}`).join(" · ");
+const calcPayouts = (pool, buy, pcs, mode, step) => {
+  if (mode === "winner_refund") return pool > buy ? [Math.round((pool - buy) * 100) / 100, buy] : [pool];
+  const raw = pcs.map((pc) => Math.round(pool * Number(pc)) / 100);
+  if (!(step > 0) || !raw.length) return raw;
+  const r = raw.map((x, i) => (i ? Math.round(x / step) * step : 0));
+  r[0] = Math.round((pool - r.reduce((a, b) => a + b, 0)) * 100) / 100; // le 1er absorbe le reste : le total reste exact
+  return r;
+};
+const payouts = (t, players) => calcPayouts(poolOf(t, players), Number(t.buy_in), t.payout_percents || [], t.payout_mode, Number(t.payout_round) || 0);
+const gainsLine = (pool, pcs, mode, buy, step) => calcPayouts(pool, buy, pcs, mode, step).map((g, i) => `${ordinal(i + 1)} ${money(g)}`).join(" · ");
 
 /* Classement : joueurs en jeu, puis éliminés du plus récent au plus ancien (place décroissante) */
 function standings(players) {
@@ -89,9 +97,11 @@ function prizeCard(t, players) {
   return `<div class="sh-card" data-pool="${poolOf(t, players)}"><h3>Prizepool</h3>
     <div class="pz"><label>Buy-in par joueur (€)<input id="pz-buyin" inputmode="decimal" value="${t.buy_in}"></label>
     <label>Places payées<input id="pz-n" inputmode="numeric" value="${pcs.length}"></label></div>
+    <div class="pz"><label>Répartition<select id="pz-mode"><option value="percent"${t.payout_mode !== "winner_refund" ? " selected" : ""}>Pourcentages</option><option value="winner_refund"${t.payout_mode === "winner_refund" ? " selected" : ""}>1er gagne tout, 2e remboursé</option></select></label>
+    <label>Arrondir les gains à<select id="pz-round">${[[0, "Aucun"], [1, "1 €"], [5, "5 €"], [10, "10 €"]].map(([v, n]) => `<option value="${v}"${Number(t.payout_round || 0) === v ? " selected" : ""}>${n}</option>`).join("")}</select></label></div>
     <div class="pz-list" id="pz-list">${pcs.map(pzInput).join("")}</div>
     <p class="muted" id="pz-sum">Total : ${Math.round(sum * 100) / 100} % ${Math.abs(sum - 100) > 0.01 ? "(doit faire 100)" : "✓"}</p>
-    <p class="muted" id="pz-gains">${gainsLine(poolOf(t, players), pcs)}</p>
+    <p class="muted" id="pz-gains">${gainsLine(poolOf(t, players), pcs, t.payout_mode, Number(t.buy_in), Number(t.payout_round) || 0)}</p>
     <button class="wide" data-a="savepz">Enregistrer le prizepool</button>
     <p class="muted">Pool actuel : ${money(poolOf(t, players))} (buy-in × inscrits + recaves). Une recave coûte le même montant que le buy-in.</p></div>`;
 }
@@ -660,12 +670,12 @@ async function openStack() {
       if (!raw) return;
       sheet.querySelector("#pz-list").innerHTML = defaultSplit(Math.min(20, Math.max(1, raw))).map(pzInput).join("");
     }
-    if (el.id === "pz-n" || el.dataset.pc !== undefined) {
+    if (el.id === "pz-n" || el.id === "pz-mode" || el.id === "pz-round" || el.dataset.pc !== undefined) {
       const sum = [...sheet.querySelectorAll("[data-pc]")].reduce((a, i) => a + (Number(i.value.replace(",", ".")) || 0), 0);
       sheet.querySelector("#pz-sum").textContent = `Total : ${Math.round(sum * 100) / 100} % ${Math.abs(sum - 100) > 0.01 ? "(doit faire 100)" : "✓"}`;
       const pool = Number(sheet.querySelector("[data-pool]").dataset.pool);
       const pcsNow = [...sheet.querySelectorAll("[data-pc]")].map((i) => Number(i.value.replace(",", ".")) || 0);
-      sheet.querySelector("#pz-gains").textContent = gainsLine(pool, pcsNow);
+      sheet.querySelector("#pz-gains").textContent = gainsLine(pool, pcsNow, sheet.querySelector("#pz-mode").value, Number(sheet.querySelector("#pz-buyin").value.replace(",", ".")) || 0, Number(sheet.querySelector("#pz-round").value));
     }
   });
   sheet.addEventListener("click", async (e) => {
@@ -694,7 +704,10 @@ async function openStack() {
       if (pcs.some((x) => !(x > 0))) return toast("Chaque pourcentage doit être positif.");
       const sum = pcs.reduce((a, x) => a + x, 0);
       if (Math.abs(sum - 100) > 0.01) return toast(`La répartition doit faire 100 % (actuellement ${Math.round(sum * 100) / 100} %).`);
-      return act(b, () => rpc("admin_set_prize", { p_tid: ctx.tid, p_buy_in: buyIn, p_percents: pcs }), "Prizepool enregistré");
+      return act(b, async () => {
+        await rpc("admin_set_prize", { p_tid: ctx.tid, p_buy_in: buyIn, p_percents: pcs });
+        await rpc("admin_set_prize_options", { p_tid: ctx.tid, p_mode: sheet.querySelector("#pz-mode").value, p_round: Number(sheet.querySelector("#pz-round").value) });
+      }, "Prizepool enregistré");
     }
     if (a === "remove") {
       if (confirm(`Retirer ${pl ? pl.nickname : "ce joueur"} du tournoi ?`)) act(b, () => rpc("admin_remove_player", { p_player_id: id }));
@@ -780,7 +793,7 @@ async function openStack() {
 function computeTrophies(players, events, t) {
   const byId = Object.fromEntries(players.map((p) => [p.id, p]));
   const hasPrize = Number(t.buy_in) > 0;
-  const paid = hasPrize ? (t.payout_percents || []).length : 3;
+  const paid = hasPrize ? (t.payout_mode === "winner_refund" ? 2 : (t.payout_percents || []).length) : 3;
   const out = [];
   const add = (e, name, desc, ids) => {
     const list = [...new Set(ids)].filter((id) => byId[id]);
@@ -823,7 +836,8 @@ export function renderFinal(root, { tournament: t, players, levels }, _ctx, even
   const pool = t.final_pool != null ? Number(t.final_pool) : poolOf(t, players);
   const rebuys = players.reduce((a, p) => a + p.rebuys, 0);
   const legacy = hasPrize ? payouts(t, players) : [];
-  const prizeOf = (p, i) => (saved ? Number(p.prize_amount || 0) : legacy[i] || 0);
+  const custom = t.payout_mode === "winner_refund" || Number(t.payout_round) > 0; // le serveur ne connaît pas ces options : on recalcule
+  const prizeOf = (p, i) => (saved && !custom ? Number(p.prize_amount || 0) : legacy[i] || 0);
   const placeOf = (p, i) => (saved && p.final_rank != null ? p.final_rank : i + 1);
   const lvlOf = (p) => (p.eliminated_level ? `niveau ${playNo(levels, p.eliminated_level) || 1}` : "");
   const hhmm = (s2) => new Date(parseTs(s2)).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
