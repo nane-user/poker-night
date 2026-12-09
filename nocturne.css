@@ -169,3 +169,6 @@ summary { font-weight:700; }
 .st-slide input[type=range]::-moz-range-thumb { background:#fff; border:0; width:16px; height:16px; }
 .st-slide input[type=range]::-webkit-slider-runnable-track, .st-slide input[type=range]::-moz-range-track { background:var(--surface-3); height:4px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; transition-duration:120ms !important; } }
+select { width:100%; min-height:48px; padding:0 44px 0 20px; border:0; border-radius:var(--r-full); appearance:none; -webkit-appearance:none; color:var(--foreground);
+  background:var(--surface-2) var(--chev) no-repeat right 18px center; font:500 16px var(--f-ui); box-shadow:0 1px 0 var(--background), inset 0 0 0 1px var(--input); }
+select:focus { outline:none; box-shadow:inset 0 0 0 2px var(--primary); }
